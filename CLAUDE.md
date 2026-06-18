@@ -100,9 +100,18 @@ cargo run -p redo-stardom       # 啟動遊戲
 | `crates/redo-stardom/src/ui/week_plan.rs` | 活動安排暫存（deferred execution） |
 | `docs/superpowers/specs/` | 設計規格（early-stage，程式碼為準） |
 | `config/settings.toml` | 可調整的遊戲設定 |
+| `BACKLOG.md` | 待辦清單（roadmap / 隨手記，見下方 Backlog 一節） |
 
 ## Known Issues
 
 - egui 佈局仍需改善：元件寬度應用 `ui.available_width()` 自適應
 - Fusion Pixel 12px 繁中覆蓋率 92%，部分罕用字可能缺字
 - `available_gigs` 的 bi-weekly rotation 只寫 log 未實際更新 UI 可見列表
+
+## Backlog
+
+待辦落點對齊全域分層規範（見 `~/.claude/CLAUDE.md` 的「Backlog / 待辦備忘」）：
+
+- **L1 — 根目錄 `BACKLOG.md`**：唯一的待辦清單，含 v0.1.1 roadmap 與隨手記。格式 `- [ ] 標題 — 一句說明（YYYY-MM-DD）`，可按主題分區。
+- **L2 — `docs/backlog/<slug>.md`**：某項確定要做、需要寫設計或要對應 issue 時，從 `BACKLOG.md` 移出獨立成檔（kebab-case，可加 `status`/`created`/`issue` frontmatter）。目前尚無 L2 項目。
+- **備忘 / 踩坑 / 方向**不進 backlog：放專案 memory（`~/.claude/projects/*/memory/`）或本檔的 Known Issues。
