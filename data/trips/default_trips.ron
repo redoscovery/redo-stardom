@@ -27,4 +27,22 @@
         image_changes: [(Mysterious, 3), (Intellectual, 2)],
         skill_gains: [(Creativity, 25), (Poise, 15)],
     ),
+    TripDef(
+        id: TripId(4),
+        name: "阿里山看日出",
+        cost: 20000,
+        stress_relief: 30,
+        confidence: 3,
+        image_changes: [(Pure, 2)],
+        skill_gains: [(Creativity, 10)],
+    ),
+    TripDef(
+        id: TripId(5),
+        name: "東京澀谷逛街",
+        cost: 60000,
+        stress_relief: 40,
+        confidence: 6,
+        image_changes: [(Cool, 3), (Sexy, 1)],
+        skill_gains: [(Poise, 20)],
+    ),
 ]
