@@ -3,7 +3,9 @@ use bevy::window::WindowResolution;
 use bevy_egui::{EguiContexts, EguiPlugin};
 
 mod data_loading;
+mod dev_capture;
 mod game_bridge;
+mod scene;
 mod states;
 mod ui;
 
@@ -11,18 +13,31 @@ use states::AppState;
 
 fn main() {
     App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                title: "REDÓ Stardom".to_string(),
-                resolution: WindowResolution::new(1024, 768),
-                resizable: false,
-                ..default()
-            }),
-            ..default()
-        }))
+        .add_plugins(
+            DefaultPlugins
+                .set(ImagePlugin::default_nearest())
+                // Data is loaded relative to the cwd (repo root); keep assets consistent.
+                .set(AssetPlugin {
+                    file_path: std::env::current_dir()
+                        .map(|d| d.join("assets").to_string_lossy().into_owned())
+                        .unwrap_or_else(|_| "assets".to_string()),
+                    ..default()
+                })
+                .set(WindowPlugin {
+                    primary_window: Some(Window {
+                        title: "REDÓ Stardom".to_string(),
+                        resolution: WindowResolution::new(1024, 768),
+                        resizable: false,
+                        ..default()
+                    }),
+                    ..default()
+                }),
+        )
         .add_plugins(EguiPlugin::default())
         .init_state::<AppState>()
+        .add_plugins(scene::ScenePlugin)
         .add_plugins(ui::UiPlugin)
+        .add_plugins(dev_capture::DevCapturePlugin)
         .add_systems(Startup, setup_camera)
         .add_systems(
             Update,
@@ -36,7 +51,14 @@ fn main() {
 struct FontsNotConfigured;
 
 fn setup_camera(mut commands: Commands) {
-    commands.spawn(Camera2d);
+    // 512×384 pixel canvas shown at 2× in the 1024×768 window.
+    commands.spawn((
+        Camera2d,
+        Projection::Orthographic(OrthographicProjection {
+            scale: 1.0 / scene::SCALE,
+            ..OrthographicProjection::default_2d()
+        }),
+    ));
 }
 
 fn configure_egui_fonts(mut contexts: EguiContexts, mut commands: Commands) {
@@ -64,5 +86,6 @@ fn configure_egui_fonts(mut contexts: EguiContexts, mut commands: Commands) {
         .insert(0, "FusionPixel".to_string());
 
     ctx.set_fonts(fonts);
+    ui::theme::apply_style(ctx);
     commands.remove_resource::<FontsNotConfigured>();
 }

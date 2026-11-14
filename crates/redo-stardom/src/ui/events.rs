@@ -4,70 +4,234 @@ use stardom_core::game::GameCommand;
 
 use crate::game_bridge::GameWorld;
 
-pub fn events_ui(mut contexts: EguiContexts, mut game: ResMut<GameWorld>) {
+use super::theme::{self, *};
+use super::week_report::WeekReport;
+use super::widgets;
+
+/// Crisis event shown as a dialogue scene: alarm banner, portrait, text box and choices.
+/// Waits until the weekly report has been dismissed.
+pub fn events_ui(
+    mut contexts: EguiContexts,
+    mut game: ResMut<GameWorld>,
+    report: Option<Res<WeekReport>>,
+) {
+    if report.is_some() || game.0.active_crises.is_empty() {
+        return;
+    }
     let Ok(ctx) = contexts.ctx_mut() else {
         return;
     };
 
-    // Only show if there are active crises
-    if game.0.active_crises.is_empty() {
-        return;
-    }
+    // Handle one crisis at a time.
+    let (artist_idx, crisis) = game.0.active_crises[0].clone();
+    let artist = game.0.artists.get(artist_idx);
+    let artist_name = artist
+        .map(|a| a.name.clone())
+        .unwrap_or_else(|| "???".to_string());
+    let stress = artist.map(|a| a.stats.stress).unwrap_or(80).max(70);
 
-    // Snapshot crisis data before entering egui closures
-    let crises: Vec<_> = game
-        .0
-        .active_crises
-        .iter()
-        .enumerate()
-        .map(|(i, (artist_idx, crisis))| {
-            let artist_name = game
-                .0
-                .artists
-                .get(*artist_idx)
-                .map(|a| a.name.clone())
-                .unwrap_or_else(|| "Unknown".to_string());
-            (
-                i,
-                artist_name,
-                crisis.name.clone(),
-                crisis.description.clone(),
-                crisis.choices.clone(),
-            )
-        })
-        .collect();
+    let t = ctx.input(|i| i.time);
+    ctx.request_repaint();
+    let pulse = ((t * 4.0).sin() * 0.5 + 0.5) as f32;
 
-    let mut pending_response: Option<(usize, usize)> = None;
+    let mut pending_choice: Option<usize> = None;
 
-    egui::Window::new("[緊急] 公關危機")
-        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-        .collapsible(false)
-        .resizable(false)
+    egui::Modal::new(egui::Id::new("crisis"))
+        .backdrop_color(Color32::from_rgba_unmultiplied(
+            0x40,
+            0x00,
+            0x10,
+            (110.0 + pulse * 40.0) as u8,
+        ))
+        .frame(
+            egui::Frame::new()
+                .fill(INK)
+                .inner_margin(egui::Margin::same(0)),
+        )
         .show(ctx, |ui| {
-            for (crisis_idx, artist_name, name, description, choices) in &crises {
-                ui.heading(name);
-                ui.label(format!("受影響藝人：{}", artist_name));
-                ui.label(description.as_str());
-                ui.separator();
-                for (choice_idx, choice) in choices.iter().enumerate() {
-                    let label = format!(
-                        "{} (風評 {:+}，人氣 {:+}，壓力 {:+})",
-                        choice.label,
-                        choice.reputation_change,
-                        choice.popularity_change,
-                        choice.stress_change,
-                    );
-                    if ui.button(label).clicked() {
-                        pending_response = Some((*crisis_idx, choice_idx));
-                    }
+            ui.set_width(620.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
+
+            // Alarm banner
+            let (banner, _) = ui
+                .allocate_exact_size(egui::vec2(ui.available_width(), 40.0), egui::Sense::hover());
+            let p = ui.painter().with_clip_rect(banner);
+            p.rect_filled(
+                banner,
+                0.0,
+                theme::mix(theme::shade(ROSE, 0.6), ROSE, pulse),
+            );
+            // hazard stripes
+            let mut x = banner.left() - 20.0;
+            while x < banner.right() {
+                for edge in [banner.top(), banner.bottom() - 5.0] {
+                    p.add(egui::Shape::convex_polygon(
+                        vec![
+                            egui::pos2(x, edge + 5.0),
+                            egui::pos2(x + 6.0, edge),
+                            egui::pos2(x + 12.0, edge),
+                            egui::pos2(x + 6.0, edge + 5.0),
+                        ],
+                        GOLD,
+                        egui::Stroke::NONE,
+                    ));
                 }
-                ui.separator();
+                x += 14.0;
             }
+            widgets::paint_icon(
+                &p,
+                egui::Rect::from_center_size(
+                    egui::pos2(banner.left() + 28.0, banner.center().y),
+                    egui::Vec2::splat(24.0),
+                ),
+                &widgets::ICON_WARNING,
+                GOLD,
+                INK,
+            );
+            p.text(
+                egui::pos2(banner.left() + 50.0, banner.center().y),
+                egui::Align2::LEFT_CENTER,
+                format!("緊急事態｜{}", crisis.name),
+                theme::font(FONT_BIG),
+                Color32::WHITE,
+            );
+
+            egui::Frame::new()
+                .inner_margin(egui::Margin::same(14))
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    ui.horizontal_top(|ui| {
+                        let (col, _) =
+                            ui.allocate_exact_size(egui::vec2(120.0, 160.0), egui::Sense::hover());
+                        widgets::inside(ui, col, |ui| {
+                            widgets::portrait(
+                                ui,
+                                egui::vec2(120.0, 140.0),
+                                &artist_name,
+                                stress,
+                                None,
+                            );
+                        });
+                        ui.painter().text(
+                            egui::pos2(col.center().x, col.bottom() - 6.0),
+                            egui::Align2::CENTER_CENTER,
+                            &artist_name,
+                            theme::font(FONT_BODY),
+                            PINK,
+                        );
+
+                        // Dialogue box with speaker plate
+                        ui.vertical(|ui| {
+                            let resp = egui::Frame::new()
+                                .fill(NAVY)
+                                .inner_margin(egui::Margin {
+                                    left: 12,
+                                    right: 12,
+                                    top: 18,
+                                    bottom: 12,
+                                })
+                                .outer_margin(egui::Margin {
+                                    left: 0,
+                                    right: 0,
+                                    top: 8,
+                                    bottom: 0,
+                                })
+                                .show(ui, |ui| {
+                                    ui.set_width(430.0);
+                                    ui.set_min_height(110.0);
+                                    ui.label(
+                                        egui::RichText::new("經紀人，出事了！")
+                                            .font(theme::font(FONT_HEADING))
+                                            .color(Color32::WHITE),
+                                    );
+                                    ui.add_space(4.0);
+                                    ui.label(egui::RichText::new(&crisis.description).color(TEXT));
+                                    ui.add_space(4.0);
+                                    ui.label(
+                                        egui::RichText::new("……該怎麼應對呢？").color(TEXT_DIM),
+                                    );
+                                });
+                            let r = resp.response.rect;
+                            theme::paint_border(ui.painter(), r, FRAME_DARK, FRAME_LIGHT, GOLD);
+                            theme::title_plate(
+                                ui.painter(),
+                                egui::pos2(r.left() + 12.0, r.top()),
+                                "公關助理",
+                                ROSE,
+                                Color32::WHITE,
+                            );
+                        });
+                    });
+
+                    ui.add_space(6.0);
+                    for (i, choice) in crisis.choices.iter().enumerate() {
+                        let (rect, resp) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width(), 30.0),
+                            egui::Sense::click(),
+                        );
+                        let hovered = resp.hovered();
+                        let p = ui.painter();
+                        p.rect_filled(rect, 0.0, if hovered { NAVY_LIGHT } else { NAVY_MID });
+                        p.rect_stroke(
+                            rect,
+                            0.0,
+                            egui::Stroke::new(1.0, if hovered { GOLD } else { FRAME_DARK }),
+                            egui::StrokeKind::Inside,
+                        );
+                        if hovered && (t * 3.0) as i64 % 2 == 0 {
+                            p.text(
+                                egui::pos2(rect.left() + 8.0, rect.center().y),
+                                egui::Align2::LEFT_CENTER,
+                                "▶",
+                                theme::font(FONT_BODY),
+                                GOLD,
+                            );
+                        }
+                        p.text(
+                            egui::pos2(rect.left() + 24.0, rect.center().y),
+                            egui::Align2::LEFT_CENTER,
+                            &choice.label,
+                            theme::font(FONT_BODY),
+                            if hovered { Color32::WHITE } else { TEXT },
+                        );
+                        // effects, right-aligned
+                        let mut x = rect.right() - 8.0;
+                        for (label, v, good_when_up) in [
+                            ("壓力", choice.stress_change, false),
+                            ("人氣", choice.popularity_change, true),
+                            ("風評", choice.reputation_change, true),
+                        ] {
+                            if v == 0 {
+                                continue;
+                            }
+                            let good = (v > 0) == good_when_up;
+                            let galley = p.layout_no_wrap(
+                                format!("{label}{v:+}"),
+                                theme::font(FONT_SMALL),
+                                if good { UP } else { DOWN },
+                            );
+                            x -= galley.size().x;
+                            p.galley(
+                                egui::pos2(x, rect.center().y - galley.size().y / 2.0),
+                                galley,
+                                TEXT,
+                            );
+                            x -= 12.0;
+                        }
+                        if resp
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            pending_choice = Some(i);
+                        }
+                        ui.add_space(4.0);
+                    }
+                });
         });
 
-    if let Some((crisis_index, choice)) = pending_response {
+    if let Some(choice) = pending_choice {
         game.command(GameCommand::RespondToCrisis {
-            crisis_index,
+            crisis_index: 0,
             choice,
         });
     }

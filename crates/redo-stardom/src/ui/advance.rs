@@ -1,89 +1,14 @@
+//! Executes the planned week and builds the week report.
+
 use bevy::prelude::*;
-use bevy_egui::{EguiContexts, egui};
 use stardom_core::game::GameCommand;
 
 use crate::game_bridge::GameWorld;
 
-use super::display::{office_tier_text, phase_text};
 use super::week_plan::{PlannedActivity, WeekPlan};
 use super::week_report::{ReportEntry, WeekReport};
 
-pub fn hud_ui(
-    mut contexts: EguiContexts,
-    mut game: ResMut<GameWorld>,
-    mut week_plan: ResMut<WeekPlan>,
-    mut commands: Commands,
-    report: Option<Res<WeekReport>>,
-) {
-    // Skip when WeekReport modal is active
-    if report.is_some() {
-        return;
-    }
-    let Ok(ctx) = contexts.ctx_mut() else {
-        return;
-    };
-
-    // Determine which artist indices are non-locked (need assignments)
-    let non_locked_indices: Vec<usize> = game
-        .0
-        .artists
-        .iter()
-        .enumerate()
-        .filter(|(_, a)| !a.is_locked())
-        .map(|(i, _)| i)
-        .collect();
-
-    let all_assigned = week_plan.all_assigned(&non_locked_indices);
-    let artist_count = game.0.artists.len();
-
-    let assigned_count = non_locked_indices
-        .iter()
-        .filter(|i| week_plan.get(**i).is_some())
-        .count();
-    let need_count = non_locked_indices.len();
-
-    let mut advance = false;
-
-    egui::TopBottomPanel::top("hud").show(ctx, |ui| {
-        ui.horizontal(|ui| {
-            let g = &game.0;
-            ui.label(format!(
-                "第 {} 年 / 第 {} 週",
-                g.calendar.year, g.calendar.week
-            ));
-            ui.separator();
-            ui.label(format!("${}", g.company.balance.0));
-            ui.separator();
-            ui.label(format!(
-                "辦公室：{}",
-                office_tier_text(g.company.office_tier)
-            ));
-            ui.separator();
-            ui.label(format!("藝人：{}/{}", artist_count, g.company.max_artists));
-            ui.separator();
-            ui.label(phase_text(g.phase));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let btn =
-                    egui::Button::new(format!("推進一週 ({}/{})", assigned_count, need_count));
-                if all_assigned {
-                    if ui.add(btn).clicked() {
-                        advance = true;
-                    }
-                } else {
-                    ui.add_enabled(false, btn);
-                }
-            });
-        });
-    });
-
-    if advance {
-        let report = execute_week(&mut game, &week_plan);
-        commands.insert_resource(report);
-        week_plan.clear();
-    }
-}
-
-fn execute_week(game: &mut ResMut<GameWorld>, plan: &WeekPlan) -> WeekReport {
+pub(crate) fn execute_week(game: &mut ResMut<GameWorld>, plan: &WeekPlan) -> WeekReport {
     // Snapshot before executing
     let snapshots: Vec<_> = game
         .0
@@ -92,6 +17,10 @@ fn execute_week(game: &mut ResMut<GameWorld>, plan: &WeekPlan) -> WeekReport {
         .map(|a| (a.name.clone(), a.skills, a.stats))
         .collect();
     let balance_before = game.0.company.balance.0;
+    let title = format!(
+        "第{}年 第{}週 結算",
+        game.0.calendar.year, game.0.calendar.week
+    );
 
     // Execute planned activities
     for (idx, activity) in &plan.assignments {
@@ -167,8 +96,8 @@ fn execute_week(game: &mut ResMut<GameWorld>, plan: &WeekPlan) -> WeekReport {
 
             entries.push(ReportEntry {
                 artist_name: name.clone(),
+                stress: artist.stats.stress,
                 activity: activity_label,
-                money_change: 0, // individual breakdown not tracked; see totals
                 stat_changes,
             });
         }
@@ -178,6 +107,7 @@ fn execute_week(game: &mut ResMut<GameWorld>, plan: &WeekPlan) -> WeekReport {
     let total_expenses = (-net).max(0);
 
     WeekReport {
+        title,
         entries,
         total_income,
         total_expenses,

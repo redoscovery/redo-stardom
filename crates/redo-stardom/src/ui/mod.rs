@@ -1,42 +1,43 @@
 use bevy::prelude::*;
-use bevy_egui::EguiPrimaryContextPass;
+use bevy_egui::{EguiContexts, EguiPrimaryContextPass, EguiTextureHandle, egui};
 
+use crate::scene::{CurrentScene, Layouts};
 use crate::states::AppState;
 
-pub mod central_tabs;
-pub mod dashboard;
+pub mod advance;
+pub mod avg;
+pub mod city_map;
 pub mod display;
 pub mod events;
-pub mod game_log;
-pub mod hud;
 pub mod main_menu;
+pub mod office;
+pub mod panels;
+pub mod theme;
 pub mod week_plan;
 pub mod week_report;
-
-#[derive(Resource, Default)]
-pub struct SelectedArtist(pub Option<usize>);
+pub mod widgets;
 
 pub struct UiPlugin;
 
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<SelectedArtist>();
-        app.init_resource::<week_plan::WeekPlan>();
-        app.init_resource::<central_tabs::ActiveTab>();
+        app.init_resource::<week_plan::WeekPlan>()
+            .init_resource::<office::OfficeWindow>()
+            .init_resource::<avg::Dialogue>();
 
         // Main menu (only in MainMenu state)
         app.add_plugins(main_menu::MainMenuPlugin);
+        app.add_systems(OnEnter(AppState::InGame), reset_session);
+        app.add_systems(Update, register_portraits);
 
-        // InGame UI — MUST be chained for correct egui panel order:
-        // TopPanel → BottomPanel → SidePanel → CentralPanel
+        // InGame overlays on top of the pixel scene. Each system returns early
+        // when its scene is not active; modals (events, week report) come last.
         app.add_systems(
             EguiPrimaryContextPass,
             (
-                hud::hud_ui,
-                game_log::game_log_ui,
-                dashboard::dashboard_ui,
-                // CentralPanel OR modal (events/report) — these exclude each other via internal guards
-                central_tabs::central_tabs_ui,
+                office::office_ui,
+                city_map::city_map_ui,
+                avg::avg_ui,
                 events::events_ui,
                 week_report::week_report_ui,
             )
@@ -44,4 +45,52 @@ impl Plugin for UiPlugin {
                 .run_if(in_state(AppState::InGame)),
         );
     }
+}
+
+/// Fresh UI state for a new game.
+fn reset_session(
+    mut scene: ResMut<CurrentScene>,
+    mut plan: ResMut<week_plan::WeekPlan>,
+    mut window: ResMut<office::OfficeWindow>,
+    mut dialogue: ResMut<avg::Dialogue>,
+) {
+    *scene = CurrentScene::Office;
+    *plan = default();
+    *window = default();
+    dialogue.reset();
+}
+
+/// Hand the painted portraits to egui once they have loaded, so windows can
+/// show the same faces as the scenes.
+/// Display name and its portrait image, waiting to finish loading.
+type PendingPortrait = (String, Handle<Image>);
+
+fn register_portraits(
+    mut contexts: EguiContexts,
+    layouts: Res<Layouts>,
+    assets: Res<AssetServer>,
+    images: Res<Assets<Image>>,
+    // Strong handles keep the images loading/loaded between frames.
+    mut pending: Local<Option<Vec<PendingPortrait>>>,
+) {
+    let list = pending.get_or_insert_with(|| {
+        layouts
+            .characters
+            .0
+            .iter()
+            .map(|(name, slug)| {
+                let path = format!("sprites/characters/{slug}-portrait.png");
+                (name.clone(), assets.load(path))
+            })
+            .collect()
+    });
+    list.retain(|(name, handle)| {
+        let Some(image) = images.get(handle) else {
+            return true;
+        };
+        let size = egui::vec2(image.width() as f32, image.height() as f32);
+        let texture = contexts.add_image(EguiTextureHandle::Strong(handle.clone()));
+        widgets::register_portrait(name, texture, size);
+        false
+    });
 }

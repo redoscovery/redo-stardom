@@ -31,7 +31,12 @@ impl GameWorld {
         sample.image.cool = 30;
         sample.image.mysterious = 20;
         sample.stats.popularity = 10;
+        sample.signed_week = 0;
         state.artists.push(sample);
+
+        // Needs the starting artist in place for the opening scripts' conditions.
+        state.refresh_gig_board();
+        state.queue_week_start_scripts();
 
         (Self(state), catalogs)
     }

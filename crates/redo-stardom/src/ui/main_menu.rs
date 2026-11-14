@@ -4,6 +4,9 @@ use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
 use crate::game_bridge::GameWorld;
 use crate::states::AppState;
 
+use super::theme::{self, *};
+use super::widgets;
+
 pub struct MainMenuPlugin;
 
 impl Plugin for MainMenuPlugin {
@@ -23,30 +26,124 @@ fn main_menu_ui(
     let Ok(ctx) = contexts.ctx_mut() else {
         return;
     };
-    egui::CentralPanel::default().show(ctx, |ui| {
-        ui.vertical_centered(|ui| {
-            ui.add_space(150.0);
-            ui.heading(egui::RichText::new("REDÓ Stardom").size(48.0));
-            ui.add_space(10.0);
-            ui.label(egui::RichText::new("明星經紀模擬遊戲").size(16.0).weak());
-            ui.add_space(40.0);
+    let t = ctx.input(|i| i.time);
+    ctx.request_repaint();
 
-            if ui
-                .button(egui::RichText::new("  新遊戲  ").size(24.0))
-                .clicked()
-            {
-                let (game_world, catalogs) = GameWorld::new_game();
-                commands.insert_resource(game_world);
-                commands.insert_resource(catalogs);
-                next_state.set(AppState::InGame);
+    let mut start = ctx.input(|i| i.key_pressed(egui::Key::Enter));
+    let mut quit = false;
+
+    egui::CentralPanel::default()
+        .frame(egui::Frame::new().fill(INK))
+        .show(ctx, |ui| {
+            let screen = ui.max_rect();
+            let p = ui.painter().clone();
+            widgets::paint_night_city(&p, screen, t);
+
+            // Title logo with a hard drop shadow and a gentle float
+            let float = ((t * 1.2).sin() * 3.0) as f32;
+            let title_pos = egui::pos2(
+                screen.center().x,
+                screen.top() + screen.height() * 0.24 + float,
+            );
+            for (off, col) in [(egui::vec2(4.0, 4.0), INK), (egui::vec2(2.0, 2.0), ROSE)] {
+                p.text(
+                    title_pos + off,
+                    egui::Align2::CENTER_CENTER,
+                    "REDÓ Stardom",
+                    theme::font(FONT_HUGE),
+                    col,
+                );
             }
-            ui.add_space(10.0);
-            if ui
-                .button(egui::RichText::new("    結束    ").size(24.0))
-                .clicked()
-            {
-                std::process::exit(0);
+            p.text(
+                title_pos,
+                egui::Align2::CENTER_CENTER,
+                "REDÓ Stardom",
+                theme::font(FONT_HUGE),
+                GOLD,
+            );
+            p.text(
+                title_pos + egui::vec2(0.0, 44.0),
+                egui::Align2::CENTER_CENTER,
+                "― 明星經紀模擬 ―",
+                theme::font(FONT_HEADING),
+                PINK,
+            );
+            // sparkle stars around the logo
+            for (k, dx) in [-230.0f32, 236.0, -180.0, 190.0].iter().enumerate() {
+                let tw = ((t * 2.5 + k as f64).sin() * 0.5 + 0.5) as f32;
+                let pos = title_pos + egui::vec2(*dx, if k < 2 { -18.0 } else { 26.0 });
+                p.text(
+                    pos,
+                    egui::Align2::CENTER_CENTER,
+                    "★",
+                    theme::font(FONT_BIG),
+                    theme::mix(INK, GOLD, tw),
+                );
             }
+
+            // Menu box
+            let menu_rect = egui::Rect::from_center_size(
+                egui::pos2(screen.center().x, screen.top() + screen.height() * 0.56),
+                egui::vec2(240.0, 96.0),
+            );
+            ui.scope_builder(egui::UiBuilder::new().max_rect(menu_rect), |ui| {
+                theme::boxed(
+                    ui,
+                    Color32::from_rgba_unmultiplied(0x1c, 0x1f, 0x3a, 235),
+                    |ui| {
+                        ui.set_width(menu_rect.width() - 28.0);
+                        ui.vertical_centered(|ui| {
+                            ui.add_space(6.0);
+                            if widgets::game_button(ui, "    新的開始    ", ROSE, true).clicked()
+                            {
+                                start = true;
+                            }
+                            ui.add_space(10.0);
+                            if widgets::game_button(ui, "    結束遊戲    ", NAVY_LIGHT, true)
+                                .clicked()
+                            {
+                                quit = true;
+                            }
+                            ui.add_space(4.0);
+                        });
+                    },
+                );
+            });
+
+            let blink = (t * 1.5) as i64 % 2 == 0;
+            if blink {
+                p.text(
+                    egui::pos2(screen.center().x, menu_rect.bottom() + 40.0),
+                    egui::Align2::CENTER_CENTER,
+                    "PRESS ENTER",
+                    theme::font(FONT_BODY),
+                    TEXT,
+                );
+            }
+            p.rect_filled(
+                egui::Rect::from_min_max(
+                    egui::pos2(screen.left(), screen.bottom() - 28.0),
+                    screen.max,
+                ),
+                0.0,
+                Color32::from_black_alpha(200),
+            );
+            p.text(
+                screen.center_bottom() - egui::vec2(0.0, 8.0),
+                egui::Align2::CENTER_BOTTOM,
+                "REDÓSCOVERY 系列  v0.1.1",
+                theme::font(FONT_SMALL),
+                TEXT_DIM,
+            );
         });
-    });
+
+    if start {
+        let (game_world, catalogs) = GameWorld::new_game();
+        commands.insert_resource(game_world);
+        commands.insert_resource(catalogs);
+        next_state.set(AppState::InGame);
+    }
+    if quit {
+        std::process::exit(0);
+    }
 }
