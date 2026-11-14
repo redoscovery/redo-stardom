@@ -23,3 +23,9 @@ docs/references/screenshots/
 
 # Scratch output from the nanobanana image tool
 nanobanana-output/
+
+# Save games
+saves/
+
+# Art generation run logs
+tools/art/*.log
