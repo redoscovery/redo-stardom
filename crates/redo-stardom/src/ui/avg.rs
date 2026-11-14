@@ -421,13 +421,14 @@ fn paint_cg(ctx: &egui::Context, texture: egui::TextureId, size: egui::Vec2) {
         egui::Id::new("event_cg"),
     ));
     p.rect_filled(screen, 0.0, Color32::from_black_alpha(150));
-    // Whole multiples of the source size keep the pixels square.
-    let scale = (640.0 / size.x).min(480.0 / size.y).floor().max(1.0);
+    // About 480×360: 1.5× the 320×240 source, rounded so each source pixel
+    // covers a whole number of screen pixels (3×3 on a 2× display).
+    let ppp = ctx.pixels_per_point();
+    let fit = (480.0 / size.x).min(360.0 / size.y);
+    let scale = ((fit * ppp).floor() / ppp).max(1.0 / ppp);
     let rect = egui::Rect::from_center_size(
-        egui::pos2(
-            screen.center().x,
-            screen.top() + 24.0 + size.y * scale / 2.0,
-        ),
+        // centred in the room above the dialogue box
+        egui::pos2(screen.center().x, screen.top() + 290.0),
         size * scale,
     );
     p.image(
