@@ -9,7 +9,7 @@
 ## 字型
 
 - [x] ~~Noto Sans CJK TC 替換為 Fusion Pixel Font 12px~~（2026-03-22）
-- [ ] 測試 Fusion Pixel 12px 繁中缺字情況 — 覆蓋率 92% Big5，需要 Noto Sans CJK TC 作為 fallback（2026-03-22）
+- [x] ~~測試 Fusion Pixel 12px 繁中缺字情況~~ — 目前遊戲文字 0 缺字，`glyphs` 測試持續把關；真的缺再考慮 fallback（2026-11-14）
 - [ ] 評估 GNU Unifont 16px 作為大字標題用途 — OFL 雙授權，<https://unifoundry.com/unifont/index.html>（2026-03-22）
 
 ## UI 改善

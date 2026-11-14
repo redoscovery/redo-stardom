@@ -118,7 +118,7 @@ data/
 ## Testing
 
 ```bash
-cargo test --workspace          # 192 tests
+cargo test --workspace          # 194 tests
 cargo test -p stardom-core      # 只跑 core（不必編 Bevy，快很多）
 cargo test -p stardom-core daily::           # 跑單一模組
 cargo test -p stardom-core contract_runs_out_and_waits_for_renewal  # 跑單一測試
@@ -165,7 +165,7 @@ cargo run -p stardom-core --example balance --release [局數]  # 三年平衡�
 
 ## Known Issues
 
-- Fusion Pixel 12px 繁中覆蓋率 92%，部分罕用字可能缺字
+- Fusion Pixel 12px 繁中覆蓋率 92%，部分罕用字可能缺字；`redo-stardom` 的 `glyphs` 測試會掃 `data/` 與 UI 程式碼裡所有字串，有字型畫不出的字就失敗（目前 0 個），寫劇本遇到時換個說法
 
 ## Backlog
 
