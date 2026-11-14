@@ -138,8 +138,10 @@ fn rating(score: f64) -> (&'static str, Color32) {
     }
 }
 
+/// This frame's game keys. They are consumed, so the week show that starts
+/// in the same frame does not see the press that closed the last result.
 fn pressed_keys(ctx: &egui::Context) -> Vec<Key> {
-    ctx.input(|i| {
+    ctx.input_mut(|i| {
         let mut keys = vec![];
         for (k, a) in [
             (egui::Key::ArrowLeft, Arrow::Left),
@@ -147,11 +149,13 @@ fn pressed_keys(ctx: &egui::Context) -> Vec<Key> {
             (egui::Key::ArrowUp, Arrow::Up),
             (egui::Key::ArrowRight, Arrow::Right),
         ] {
-            if i.key_pressed(k) {
+            if i.consume_key(egui::Modifiers::NONE, k) {
                 keys.push(Key::Arrow(a));
             }
         }
-        if i.key_pressed(egui::Key::Space) || i.key_pressed(egui::Key::Enter) {
+        let space = i.consume_key(egui::Modifiers::NONE, egui::Key::Space);
+        let enter = i.consume_key(egui::Modifiers::NONE, egui::Key::Enter);
+        if space || enter {
             keys.push(Key::Action);
         }
         keys
