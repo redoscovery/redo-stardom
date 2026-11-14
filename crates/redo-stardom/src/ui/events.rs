@@ -118,7 +118,7 @@ pub fn events_ui(
                             egui::Align2::CENTER_CENTER,
                             &artist_name,
                             theme::font(FONT_BODY),
-                            PINK,
+                            TEXT_HI,
                         );
 
                         // Dialogue box with speaker plate
@@ -143,10 +143,14 @@ pub fn events_ui(
                                     ui.label(
                                         egui::RichText::new("經紀人，出事了！")
                                             .font(theme::font(FONT_HEADING))
-                                            .color(Color32::WHITE),
+                                            .color(GOLD),
                                     );
                                     ui.add_space(4.0);
-                                    ui.label(egui::RichText::new(&crisis.description).color(TEXT));
+                                    ui.label(
+                                        egui::RichText::new(&crisis.description)
+                                            .font(theme::font(FONT_HEADING))
+                                            .color(TEXT_HI),
+                                    );
                                     ui.add_space(4.0);
                                     ui.label(
                                         egui::RichText::new("……該怎麼應對呢？").color(TEXT_DIM),
@@ -208,7 +212,7 @@ pub fn events_ui(
                             let good = (v > 0) == good_when_up;
                             let galley = p.layout_no_wrap(
                                 format!("{label}{v:+}"),
-                                theme::font(FONT_SMALL),
+                                theme::font(FONT_BODY),
                                 if good { UP } else { DOWN },
                             );
                             x -= galley.size().x;
@@ -235,5 +239,153 @@ pub fn events_ui(
             crisis_index: 0,
             choice,
         });
+    }
+}
+
+/// Contract renewal talk: the artist states terms, the manager renews on
+/// those terms, insists on the old ones, or lets the artist go.
+/// Waits for the report, ceremonies and crises.
+pub fn renewal_ui(
+    mut contexts: EguiContexts,
+    mut game: ResMut<GameWorld>,
+    report: Option<Res<WeekReport>>,
+) {
+    if report.is_some() || !game.0.active_crises.is_empty() || !game.0.pending_ceremonies.is_empty()
+    {
+        return;
+    }
+    let Some(id) = game.0.pending_renewals.first().copied() else {
+        return;
+    };
+    let Some(artist) = game.0.artists.iter().find(|a| a.id == id).cloned() else {
+        return;
+    };
+    let Ok(ctx) = contexts.ctx_mut() else {
+        return;
+    };
+    let demand = stardom_core::recruitment::renewal_demand(&artist);
+    let current = artist.commission_rate;
+    let weeks = game.0.settings.contract_weeks;
+    let line = if demand < current - 1e-3 {
+        format!(
+            "合約到期了。這{weeks}週我也算撐過來了……想繼續待在公司的話，抽成能不能降到 {:.0}%？",
+            demand * 100.0
+        )
+    } else {
+        format!(
+            "合約到期了。我想繼續跟著經紀人，條件照舊（{:.0}%）就好。",
+            current * 100.0
+        )
+    };
+
+    let mut choice: Option<GameCommand> = None;
+    egui::Modal::new(egui::Id::new("renewal"))
+        .frame(
+            egui::Frame::new()
+                .fill(INK)
+                .inner_margin(egui::Margin::same(0)),
+        )
+        .show(ctx, |ui| {
+            ui.set_width(620.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let (banner, _) = ui
+                .allocate_exact_size(egui::vec2(ui.available_width(), 40.0), egui::Sense::hover());
+            let p = ui.painter();
+            p.rect_filled(banner, 0.0, theme::shade(GOLD, 0.55));
+            p.text(
+                egui::pos2(banner.left() + 16.0, banner.center().y),
+                egui::Align2::LEFT_CENTER,
+                format!("續約談判｜{}", artist.name),
+                theme::font(FONT_BIG),
+                Color32::WHITE,
+            );
+            egui::Frame::new()
+                .inner_margin(egui::Margin::same(14))
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    ui.horizontal_top(|ui| {
+                        widgets::portrait(
+                            ui,
+                            egui::vec2(120.0, 140.0),
+                            &artist.name,
+                            artist.stats.stress,
+                            None,
+                        );
+                        ui.vertical(|ui| {
+                            let resp = egui::Frame::new()
+                                .fill(NAVY)
+                                .inner_margin(egui::Margin {
+                                    left: 12,
+                                    right: 12,
+                                    top: 18,
+                                    bottom: 12,
+                                })
+                                .outer_margin(egui::Margin {
+                                    left: 0,
+                                    right: 0,
+                                    top: 8,
+                                    bottom: 0,
+                                })
+                                .show(ui, |ui| {
+                                    ui.set_width(430.0);
+                                    ui.set_max_width(430.0);
+                                    ui.set_min_height(110.0);
+                                    ui.label(
+                                        egui::RichText::new(&line)
+                                            .font(theme::font(FONT_HEADING))
+                                            .color(TEXT_HI),
+                                    );
+                                    ui.add_space(6.0);
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "現在抽成 {:.0}%　→　要求 {:.0}%",
+                                            current * 100.0,
+                                            demand * 100.0
+                                        ))
+                                        .color(TEXT_DIM),
+                                    );
+                                });
+                            let r = resp.response.rect;
+                            theme::paint_border(ui.painter(), r, FRAME_DARK, FRAME_LIGHT, GOLD);
+                            theme::title_plate(
+                                ui.painter(),
+                                egui::pos2(r.left() + 12.0, r.top()),
+                                &artist.name,
+                                PINK,
+                                Color32::WHITE,
+                            );
+                        });
+                    });
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 10.0;
+                        if widgets::game_button(ui, "答應條件續約", GOLD, true).clicked() {
+                            choice = Some(GameCommand::RenewContract {
+                                artist: id,
+                                accept_demand: true,
+                            });
+                        }
+                        if demand < current - 1e-3
+                            && widgets::game_button(
+                                ui,
+                                "堅持原條件（叛逆+10 壓力+5）",
+                                NAVY_LIGHT,
+                                true,
+                            )
+                            .clicked()
+                        {
+                            choice = Some(GameCommand::RenewContract {
+                                artist: id,
+                                accept_demand: false,
+                            });
+                        }
+                        if widgets::game_button(ui, "不再續約", ROSE, true).clicked() {
+                            choice = Some(GameCommand::ReleaseArtist { artist: id });
+                        }
+                    });
+                });
+        });
+    if let Some(cmd) = choice {
+        game.command(cmd);
     }
 }

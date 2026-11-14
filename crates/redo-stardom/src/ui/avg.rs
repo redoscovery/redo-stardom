@@ -71,6 +71,7 @@ pub fn avg_ui(
     };
     let busy = report.is_some()
         || !game.0.active_crises.is_empty()
+        || !game.0.pending_renewals.is_empty()
         || !game.0.pending_ceremonies.is_empty()
         || ending.is_shown();
     let location = match *scene {
@@ -94,17 +95,34 @@ pub fn avg_ui(
             dlg.script = None;
             return;
         };
-        if let Some(slug) = layouts.characters.slug(&node.speaker) {
+        // `{name}` in any_artist events becomes the cast artist's name.
+        let speaker = game.0.script_text(sid, &node.speaker);
+        let text = game.0.script_text(sid, &node.text);
+        let choices: Vec<String> = node
+            .choices
+            .iter()
+            .map(|c| game.0.script_text(sid, &c.label))
+            .collect();
+        if let Some(slug) = layouts.characters.slug(&speaker) {
             dlg.portrait = Some(slug.to_string());
         }
-        portrait.slug = dlg.portrait.clone();
+        // An event picture replaces the standing portrait.
+        let cg = def.cg.as_deref().and_then(widgets::cg_texture);
+        portrait.slug = if cg.is_some() {
+            None
+        } else {
+            dlg.portrait.clone()
+        };
         portrait.dim = *scene == CurrentScene::Office;
+        if let Some((texture, size)) = cg {
+            paint_cg(ctx, texture, size);
+        }
 
         dlg.shown += time.delta_secs() * TEXT_SPEED;
         let line = Line {
-            speaker: &node.speaker,
-            text: &node.text,
-            choices: node.choices.iter().map(|c| c.label.clone()).collect(),
+            speaker: &speaker,
+            text: &text,
+            choices,
         };
         let (advance, choice) = dialogue_box(ctx, &line, &mut dlg.shown);
         if let Some(i) = choice {
@@ -386,4 +404,30 @@ fn dialogue_box(ctx: &egui::Context, line: &Line, shown: &mut f32) -> (bool, Opt
         advance = false;
     }
     (advance, choice)
+}
+
+/// Event picture in a frame above the dialogue box, over a dimmed scene.
+fn paint_cg(ctx: &egui::Context, texture: egui::TextureId, size: egui::Vec2) {
+    let screen = ctx.content_rect();
+    let p = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Background,
+        egui::Id::new("event_cg"),
+    ));
+    p.rect_filled(screen, 0.0, Color32::from_black_alpha(150));
+    // Whole multiples of the source size keep the pixels square.
+    let scale = (640.0 / size.x).min(480.0 / size.y).floor().max(1.0);
+    let rect = egui::Rect::from_center_size(
+        egui::pos2(
+            screen.center().x,
+            screen.top() + 24.0 + size.y * scale / 2.0,
+        ),
+        size * scale,
+    );
+    p.image(
+        texture,
+        rect,
+        egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+        Color32::WHITE,
+    );
+    theme::paint_border(&p, rect.expand(4.0), FRAME_DARK, FRAME_LIGHT, GOLD);
 }

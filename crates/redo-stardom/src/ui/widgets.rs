@@ -26,6 +26,15 @@ fn portrait_texture(name: &str) -> Option<(egui::TextureId, Vec2)> {
     PORTRAITS.read().ok()?.get(name).copied()
 }
 
+/// Event pictures share the texture registry under a `cg:` prefix.
+pub fn register_cg(slug: &str, texture: egui::TextureId, size: Vec2) {
+    register_portrait(&format!("cg:{slug}"), texture, size);
+}
+
+pub fn cg_texture(slug: &str) -> Option<(egui::TextureId, Vec2)> {
+    portrait_texture(&format!("cg:{slug}"))
+}
+
 // ── Formatting ──
 
 /// `1234567` → `$1,234,567`, negative values keep the sign in front.
@@ -296,134 +305,7 @@ pub fn paint_meter(painter: &egui::Painter, rect: Rect, frac: f32, color: Color3
     }
 }
 
-/// Bipolar spectrum bar for −100..100 values with labels at both ends.
-pub fn spectrum(ui: &mut egui::Ui, left: &str, right: &str, value: i32, width: f32) {
-    ui.horizontal(|ui| {
-        let lw = 30.0;
-        let left_col = if value < 0 { TEXT } else { TEXT_FAINT };
-        let right_col = if value > 0 { TEXT } else { TEXT_FAINT };
-        ui.add_sized(
-            [lw, 14.0],
-            egui::Label::new(egui::RichText::new(left).color(left_col)),
-        );
-        let (rect, _) =
-            ui.allocate_exact_size(Vec2::new(width - lw * 2.0 - 12.0, 12.0), Sense::hover());
-        let p = ui.painter();
-        p.rect_filled(rect, 0.0, INK);
-        p.rect_stroke(rect, 0.0, Stroke::new(1.0, FRAME_DARK), StrokeKind::Inside);
-        let mid = rect.center().x;
-        let t = (value as f32 / 100.0).clamp(-1.0, 1.0);
-        let x = mid + t * (rect.width() / 2.0 - 3.0);
-        let fill_rect = Rect::from_x_y_ranges(mid.min(x)..=mid.max(x), rect.shrink(3.0).y_range());
-        p.rect_filled(fill_rect, 0.0, if value < 0 { SKY } else { PINK });
-        p.line_segment(
-            [Pos2::new(mid, rect.top()), Pos2::new(mid, rect.bottom())],
-            Stroke::new(1.0, FRAME_LIGHT),
-        );
-        theme::diamond(p, Pos2::new(x, rect.center().y), 5.0, GOLD);
-        ui.add_sized(
-            [lw, 14.0],
-            egui::Label::new(egui::RichText::new(right).color(right_col)),
-        );
-    });
-}
-
 // ── Radar chart ──
-
-/// Radar ("spider") chart. Values are fractions 0..=1.
-pub fn radar(
-    ui: &mut egui::Ui,
-    size: f32,
-    axes: &[(&str, f32, String)],
-    color: Color32,
-) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    let p = ui.painter();
-    let c = rect.center();
-    let r = size / 2.0 - 30.0;
-    let n = axes.len();
-    let dir = |i: usize| {
-        let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::TAU / n as f32;
-        Vec2::new(a.cos(), a.sin())
-    };
-
-    // backdrop rings
-    for ring in 1..=4 {
-        let k = ring as f32 / 4.0;
-        let pts: Vec<Pos2> = (0..n).map(|i| c + dir(i) * r * k).collect();
-        if ring == 4 {
-            p.add(Shape::convex_polygon(
-                pts.clone(),
-                theme::shade(color, 0.16),
-                Stroke::NONE,
-            ));
-        }
-        p.add(Shape::closed_line(
-            pts,
-            Stroke::new(1.0, theme::shade(color, 0.45)),
-        ));
-    }
-    for i in 0..n {
-        p.line_segment(
-            [c, c + dir(i) * r],
-            Stroke::new(1.0, theme::shade(color, 0.35)),
-        );
-    }
-
-    // value polygon as a triangle fan (shape may be concave)
-    let pts: Vec<Pos2> = axes
-        .iter()
-        .enumerate()
-        .map(|(i, (_, v, _))| c + dir(i) * r * v.clamp(0.04, 1.0))
-        .collect();
-    let fill = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 150);
-    for i in 0..n {
-        p.add(Shape::convex_polygon(
-            vec![c, pts[i], pts[(i + 1) % n]],
-            fill,
-            Stroke::NONE,
-        ));
-    }
-    p.add(Shape::closed_line(
-        pts.clone(),
-        Stroke::new(2.0, theme::mix(color, Color32::WHITE, 0.4)),
-    ));
-    for pt in &pts {
-        p.rect_filled(
-            Rect::from_center_size(*pt, Vec2::splat(4.0)),
-            0.0,
-            Color32::WHITE,
-        );
-    }
-
-    // labels
-    for (i, (label, _, value)) in axes.iter().enumerate() {
-        let d = dir(i);
-        let pos = c + d * (r + 10.0);
-        let anchor = if d.x > 0.3 {
-            Align2::LEFT_CENTER
-        } else if d.x < -0.3 {
-            Align2::RIGHT_CENTER
-        } else {
-            Align2::CENTER_CENTER
-        };
-        p.text(
-            pos - Vec2::new(0.0, 6.0),
-            anchor,
-            *label,
-            theme::font(FONT_SMALL),
-            TEXT,
-        );
-        p.text(
-            pos + Vec2::new(0.0, 7.0),
-            anchor,
-            value,
-            theme::font(FONT_SMALL),
-            theme::mix(color, Color32::WHITE, 0.5),
-        );
-    }
-    resp
-}
 
 // ── Procedural pixel portrait ──
 
@@ -652,7 +534,26 @@ pub fn portrait(
     cloth: Option<Color32>,
 ) -> Response {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
-    let p = ui.painter();
+    paint_portrait_card(ui.painter(), rect, name, stress, cloth);
+    resp
+}
+
+/// Paint a framed portrait card into `rect`.
+pub fn paint_portrait_card(
+    p: &egui::Painter,
+    rect: Rect,
+    name: &str,
+    stress: i32,
+    cloth: Option<Color32>,
+) {
+    paint_photo(p, rect, name, stress, cloth);
+    theme::paint_border(p, rect, FRAME_DARK, FRAME_LIGHT, GOLD);
+}
+
+/// The portrait picture alone (no frame): painted portrait if loaded,
+/// otherwise the procedural bust on a dithered backdrop.
+pub fn paint_photo(p: &egui::Painter, rect: Rect, name: &str, stress: i32, cloth: Option<Color32>) {
+    let size = rect.size();
     let seed = name_seed(name);
     let bg = [
         NAVY_LIGHT,
@@ -670,8 +571,6 @@ pub fn portrait(
     } else {
         paint_portrait(p, inner, seed, stress, cloth);
     }
-    theme::paint_border(p, rect, FRAME_DARK, FRAME_LIGHT, GOLD);
-    resp
 }
 
 // ── Menu tiles & chips ──
@@ -747,7 +646,7 @@ pub fn tile(
             Pos2::new(rect.center().x, icon_rect.bottom() + 21.0),
             Align2::CENTER_TOP,
             sub,
-            theme::font(FONT_SMALL),
+            theme::font(FONT_BODY),
             if enabled { TEXT_DIM } else { TEXT_FAINT },
         );
     }
@@ -759,7 +658,7 @@ pub fn tile(
                 Pos2::new(rect.left() + 4.0, rect.center().y),
                 Align2::LEFT_CENTER,
                 "▶",
-                theme::font(FONT_SMALL),
+                theme::font(FONT_BODY),
                 GOLD,
             );
         }
@@ -844,7 +743,7 @@ pub fn game_button(ui: &mut egui::Ui, text: &str, accent: Color32, enabled: bool
             Pos2::new(r.left() + 6.0, r.center().y),
             Align2::LEFT_CENTER,
             "▶",
-            theme::font(FONT_SMALL),
+            theme::font(FONT_BODY),
             GOLD,
         );
     }

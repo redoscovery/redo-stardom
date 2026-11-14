@@ -27,6 +27,7 @@ const REVEAL_STEP: f64 = 0.35;
 pub fn week_report_ui(
     mut contexts: EguiContexts,
     report: Option<Res<WeekReport>>,
+    show: Option<Res<super::week_show::WeekShow>>,
     mut commands: Commands,
 ) {
     let Some(report) = report else {
@@ -38,6 +39,11 @@ pub fn week_report_ui(
 
     let now = ctx.input(|i| i.time);
     let opened_id = egui::Id::new("week_report_opened");
+    // The day-by-day show plays first; the cards start once it closes.
+    if show.is_some() {
+        ctx.data_mut(|d| d.insert_temp(opened_id, now));
+        return;
+    }
     // A freshly inserted report resets the reveal timer.
     if report.is_added() {
         ctx.data_mut(|d| d.insert_temp(opened_id, now));
@@ -117,31 +123,19 @@ pub fn week_report_ui(
                                     );
                                     ui.label(
                                         egui::RichText::new(format!("・{}", entry.activity))
-                                            .color(BROWN),
+                                            .color(PAPER_DIM),
                                     );
                                 });
                                 if entry.stat_changes.is_empty() {
-                                    ui.label(egui::RichText::new("沒有明顯變化").color(BROWN));
+                                    ui.label(egui::RichText::new("沒有明顯變化").color(PAPER_DIM));
                                 }
                                 ui.horizontal_wrapped(|ui| {
                                     for (stat, change) in &entry.stat_changes {
                                         let up = change.starts_with('+');
                                         // for stress, going up is bad news
                                         let good = if stat == "壓力" { !up } else { up };
-                                        let (arrow, col) = match (up, good) {
-                                            (true, true) => {
-                                                ("▲", Color32::from_rgb(0x1f, 0x7a, 0x2a))
-                                            }
-                                            (true, false) => {
-                                                ("▲", Color32::from_rgb(0xa8, 0x20, 0x20))
-                                            }
-                                            (false, true) => {
-                                                ("▼", Color32::from_rgb(0x1f, 0x7a, 0x2a))
-                                            }
-                                            (false, false) => {
-                                                ("▼", Color32::from_rgb(0xa8, 0x20, 0x20))
-                                            }
-                                        };
+                                        let arrow = if up { "▲" } else { "▼" };
+                                        let col = theme::delta_color(good, true);
                                         ui.label(
                                             egui::RichText::new(format!("{stat}{arrow}{change}"))
                                                 .color(col),
@@ -169,7 +163,7 @@ pub fn week_report_ui(
                         "收入 {}",
                         widgets::money(count(report.total_income))
                     ))
-                    .color(SKIN),
+                    .color(TEXT),
                 );
                 ui.label(egui::RichText::new("｜").color(WOOD_LIGHT));
                 ui.label(
@@ -177,13 +171,12 @@ pub fn week_report_ui(
                         "支出 {}",
                         widgets::money(count(report.total_expenses))
                     ))
-                    .color(SKIN),
+                    .color(TEXT),
                 );
                 ui.label(egui::RichText::new("｜").color(WOOD_LIGHT));
-                let net_col = if net >= 0 { UP } else { DOWN };
+                let net_col = theme::delta_color(net >= 0, false);
                 ui.label(
                     egui::RichText::new(format!("淨額 {}", widgets::money(count(net))))
-                        .font(theme::font(FONT_HEADING))
                         .color(net_col),
                 );
             });

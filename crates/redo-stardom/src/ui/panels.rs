@@ -6,6 +6,7 @@ use stardom_core::game::GameCommand;
 use stardom_core::gig::{GigCategory, GigDef, GigOutcome};
 use stardom_core::office;
 use stardom_core::persona::ImageTag;
+use stardom_core::types::Activity;
 
 use crate::data_loading::GameCatalogs;
 use crate::game_bridge::GameWorld;
@@ -40,25 +41,6 @@ fn empty_state(ui: &mut egui::Ui, icon: &Icon, text: &str) {
                 .font(theme::font(FONT_HEADING)),
         );
     });
-}
-
-fn section_title(ui: &mut egui::Ui, text: &str, color: Color32) {
-    ui.horizontal(|ui| {
-        let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 14.0), egui::Sense::hover());
-        theme::diamond(ui.painter(), r.center(), 4.0, color);
-        ui.label(egui::RichText::new(text).color(color));
-    });
-}
-
-fn tag_color(tag: ImageTag) -> Color32 {
-    match tag {
-        ImageTag::Pure => SKY,
-        ImageTag::Sexy => ROSE,
-        ImageTag::Cool => BLUE,
-        ImageTag::Intellectual => MINT,
-        ImageTag::Funny => GOLD,
-        ImageTag::Mysterious => VIOLET,
-    }
 }
 
 fn category_style(cat: GigCategory) -> (&'static Icon, Color32) {
@@ -115,199 +97,21 @@ pub(crate) fn artist_panel(
     let mut new_plan: Option<PlannedActivity> = None;
     let mut cancel_plan = false;
 
-    let attrs = &artist.base_attributes;
-    let img = &artist.image;
     let st = &artist.stats;
 
-    // ── Row 1: portrait | base radar | image radar | status ──
-    ui.horizontal_top(|ui| {
-        ui.vertical(|ui| {
-            widgets::portrait(
-                ui,
-                egui::vec2(150.0, 176.0),
-                &artist.name,
-                st.stress,
-                artist_cloth(game, &artist),
-            );
-            ui.add_space(2.0);
-            ui.label(
-                egui::RichText::new(&artist.name)
-                    .font(theme::font(FONT_BIG))
-                    .color(Color32::WHITE),
-            );
-            ui.horizontal(|ui| {
-                widgets::chip(ui, &format!("{}歲", artist.age), FRAME_LIGHT);
-                widgets::chip(
-                    ui,
-                    &format!("★{}", recognition_tier_text(st.recognition_tier())),
-                    GOLD,
-                );
-            });
-        });
-
-        ui.vertical(|ui| {
-            section_title(ui, "基礎屬性", ROSE);
-            widgets::radar(
-                ui,
-                180.0,
-                &[
-                    (
-                        "體能",
-                        attrs.stamina as f32 / 100.0,
-                        attrs.stamina.to_string(),
-                    ),
-                    (
-                        "智識",
-                        attrs.intellect as f32 / 100.0,
-                        attrs.intellect.to_string(),
-                    ),
-                    (
-                        "共情",
-                        attrs.empathy as f32 / 100.0,
-                        attrs.empathy.to_string(),
-                    ),
-                    ("魅力", attrs.charm as f32 / 100.0, attrs.charm.to_string()),
-                ],
-                ROSE,
-            );
-        });
-
-        ui.vertical(|ui| {
-            section_title(ui, "形象標籤", TEAL);
-            widgets::radar(
-                ui,
-                180.0,
-                &[
-                    ("清純", img.pure as f32 / 100.0, img.pure.to_string()),
-                    ("性感", img.sexy as f32 / 100.0, img.sexy.to_string()),
-                    ("酷帥", img.cool as f32 / 100.0, img.cool.to_string()),
-                    (
-                        "知性",
-                        img.intellectual as f32 / 100.0,
-                        img.intellectual.to_string(),
-                    ),
-                    ("搞笑", img.funny as f32 / 100.0, img.funny.to_string()),
-                    (
-                        "神秘",
-                        img.mysterious as f32 / 100.0,
-                        img.mysterious.to_string(),
-                    ),
-                ],
-                TEAL,
-            );
-        });
-
-        ui.vertical(|ui| {
-            let w = ui.available_width().min(220.0);
-            section_title(ui, "市場狀態", GOLD);
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("知名度").color(TEXT_DIM));
-                ui.label(
-                    egui::RichText::new(st.recognition.to_string())
-                        .font(theme::font(FONT_HEADING))
-                        .color(GOLD),
-                );
-            });
-            widgets::meter(
-                ui,
-                "人氣",
-                st.popularity as f32,
-                100.0,
-                &st.popularity.to_string(),
-                PINK,
-                w,
-            );
-            widgets::meter(
-                ui,
-                "壓力",
-                st.stress as f32,
-                100.0,
-                &st.stress.to_string(),
-                ROSE,
-                w,
-            );
-            widgets::meter(
-                ui,
-                "風評",
-                (st.reputation + 100) as f32,
-                200.0,
-                &format!("{:+}", st.reputation),
-                SKY,
-                w,
-            );
-            ui.add_space(6.0);
-            section_title(ui, "內在特質", VIOLET);
-            widgets::meter(
-                ui,
-                "自信",
-                artist.traits.confidence as f32,
-                100.0,
-                &artist.traits.confidence.to_string(),
-                VIOLET,
-                w,
-            );
-            widgets::meter(
-                ui,
-                "叛逆",
-                artist.traits.rebellion as f32,
-                100.0,
-                &artist.traits.rebellion.to_string(),
-                GOLD_DEEP,
-                w,
-            );
-        });
-    });
-
-    ui.add_space(4.0);
-
-    // ── Row 2: skills (2 columns) + personality spectrums ──
-    let half = (ui.available_width() - 16.0) / 2.0;
-    ui.horizontal_top(|ui| {
-        ui.vertical(|ui| {
-            ui.set_width(half);
-            section_title(ui, "專業技能", MINT);
-            let s = &artist.skills;
-            let skills = [
-                ("歌藝", s.vocal),
-                ("演技", s.acting),
-                ("舞藝", s.dance),
-                ("儀態", s.poise),
-                ("口才", s.eloquence),
-                ("創作", s.creativity),
-            ];
-            egui::Grid::new("skills")
-                .num_columns(2)
-                .spacing([8.0, 2.0])
-                .show(ui, |ui| {
-                    for pair in skills.chunks(2) {
-                        for (name, val) in pair {
-                            widgets::meter(
-                                ui,
-                                name,
-                                *val as f32,
-                                10_000.0,
-                                &val.to_string(),
-                                MINT,
-                                half / 2.0 - 4.0,
-                            );
-                        }
-                        ui.end_row();
-                    }
-                });
-        });
-        ui.add_space(8.0);
-        ui.vertical(|ui| {
-            ui.set_width(half);
-            section_title(ui, "性格光譜", SKY);
-            let p = &artist.personality;
-            widgets::spectrum(ui, "內斂", "外放", p.social, half);
-            widgets::spectrum(ui, "直覺", "邏輯", p.thinking, half);
-            widgets::spectrum(ui, "謹慎", "冒險", p.action, half);
-            widgets::spectrum(ui, "隨和", "好勝", p.stance, half);
-        });
-    });
-
-    ui.add_space(6.0);
+    // ── Dossier ──
+    let status = if artist.current_activity == Activity::Missing {
+        "聯絡不上".to_string()
+    } else if artist.is_locked() {
+        format!("通告中（還有 {} 週）", artist.locked_weeks)
+    } else {
+        week_plan
+            .get(idx)
+            .map(|p| p.label())
+            .unwrap_or_else(|| "未安排".to_string())
+    };
+    super::profile::profile_sheet(ui, &artist, artist_cloth(game, &artist), &status, idx + 1);
+    ui.add_space(8.0);
 
     // ── Row 3: this week's schedule ──
     let menu_id = egui::Id::new(("activity_menu", idx));
@@ -315,13 +119,22 @@ pub(crate) fn artist_panel(
 
     theme::titled(ui, "本週行程", NAVY_MID, |ui| {
         ui.set_width(ui.available_width());
-        if artist.is_locked() {
+        if artist.current_activity == Activity::Missing {
+            ui.label(
+                egui::RichText::new(format!(
+                    "聯絡不上……這 {} 週無法安排行程",
+                    artist.locked_weeks
+                ))
+                .font(theme::font(FONT_HEADING))
+                .color(DOWN),
+            );
+        } else if artist.is_locked() {
             ui.horizontal(|ui| {
                 widgets::icon(ui, &widgets::ICON_STAR, 28.0, GOLD);
                 ui.label(
                     egui::RichText::new(format!("通告拍攝中……還需要 {} 週", artist.locked_weeks))
                         .font(theme::font(FONT_HEADING))
-                        .color(SKY),
+                        .color(TEXT_HI),
                 );
                 let pending = game.0.pending_gigs.iter().find(|(i, _)| *i == idx);
                 if let Some((_, gig)) = pending {
@@ -352,9 +165,9 @@ pub(crate) fn artist_panel(
                 ui.label(
                     egui::RichText::new(plan.label())
                         .font(theme::font(FONT_HEADING))
-                        .color(Color32::WHITE),
+                        .color(TEXT_HI),
                 );
-                widgets::chip(ui, "已排定", MINT);
+                widgets::chip(ui, "已排定", CHIP_GOOD);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if widgets::game_button(ui, "重新安排", NAVY_LIGHT, true).clicked() {
                         cancel_plan = true;
@@ -605,12 +418,12 @@ pub(crate) fn gig_panel(
                     widgets::chip(
                         ui,
                         &format!("★{}", recognition_tier_text(a.stats.recognition_tier())),
-                        GOLD,
+                        CHIP_REQ,
                     );
                     ui.label(egui::RichText::new(format!("派遣對象：{}", a.name)).color(TEXT));
                 }
                 None => {
-                    ui.label(egui::RichText::new("請先選擇要派遣的藝人").color(GOLD_DEEP));
+                    ui.label(egui::RichText::new("請先選擇要派遣的藝人").color(TEXT_DIM));
                 }
             },
         );
@@ -654,7 +467,7 @@ pub(crate) fn gig_panel(
             stripe.center() + egui::vec2(0.0, 18.0),
             egui::Align2::CENTER_CENTER,
             gig_category_text(gig.category),
-            theme::font(FONT_SMALL),
+            theme::font(FONT_BODY),
             accent,
         );
         p.rect_stroke(
@@ -673,7 +486,7 @@ pub(crate) fn gig_panel(
                 ui.label(
                     egui::RichText::new(&gig.name)
                         .font(theme::font(FONT_HEADING))
-                        .color(Color32::WHITE),
+                        .color(TEXT_HI),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     widgets::chip(
@@ -682,28 +495,27 @@ pub(crate) fn gig_panel(
                             "需★{}",
                             recognition_tier_text(gig.required_recognition_tier)
                         ),
-                        GOLD,
+                        CHIP_REQ,
                     );
                 });
             });
             ui.horizontal(|ui| {
-                widgets::chip(ui, &format!("工期{}週", gig.duration_weeks), FRAME_LIGHT);
-                widgets::chip(ui, &format!("壓力+{}", gig.stress_cost), ROSE);
-                widgets::chip(ui, &format!("知名度+{}", gig.recognition_reward), GOLD_DEEP);
+                widgets::chip(ui, &format!("工期{}週", gig.duration_weeks), CHIP_INFO);
+                widgets::chip(ui, &format!("壓力+{}", gig.stress_cost), CHIP_BAD);
+                widgets::chip(ui, &format!("知名度+{}", gig.recognition_reward), CHIP_GOOD);
             });
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("適合").color(TEXT_DIM));
                 for (tag, _) in &gig.ideal_image_tags {
-                    widgets::chip(ui, image_tag_text(*tag), tag_color(*tag));
+                    widgets::chip(ui, image_tag_text(*tag), CHIP_INFO);
                 }
                 // Expected outcome for the chosen artist (outfit and stress included).
                 if let Some((idx, _)) = artist {
                     let outcome = GigOutcome::from_ratio(game.0.gig_ratio(idx, gig));
                     let col = match outcome {
-                        GigOutcome::Great => GOLD,
-                        GigOutcome::Success => TEAL,
-                        GigOutcome::Mediocre => FRAME_LIGHT,
-                        GigOutcome::Failure => ROSE,
+                        GigOutcome::Great | GigOutcome::Success => CHIP_GOOD,
+                        GigOutcome::Mediocre => CHIP_INFO,
+                        GigOutcome::Failure => CHIP_BAD,
                     };
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         widgets::chip(ui, &format!("預估：{}", outcome.label()), col);
@@ -714,7 +526,7 @@ pub(crate) fn gig_panel(
             ui.horizontal(|ui| {
                 let pay = artist.map(|(_, a)| gig.calculate_pay(a.stats.popularity)).unwrap_or(gig.base_pay);
                 widgets::icon(ui, &widgets::ICON_COIN, 16.0, GOLD_DEEP);
-                ui.label(egui::RichText::new(widgets::money(pay)).font(theme::font(FONT_HEADING)).color(GOLD));
+                ui.label(egui::RichText::new(widgets::money(pay)).color(GOLD));
                 if let Some((_, a)) = artist {
                     let cut = stardom_core::game::company_cut(pay, a.commission_rate);
                     ui.label(egui::RichText::new(format!("公司抽成 {}", widgets::money(cut))).color(TEXT_DIM));
@@ -727,6 +539,8 @@ pub(crate) fn gig_panel(
                     let planned_here = matches!(week_plan.get(idx), Some(PlannedActivity::Gig(g)) if g.id == gig.id);
                     if let Some(name) = &taken_by {
                         widgets::game_button(ui, &format!("{name}已接下"), NAVY_LIGHT, false);
+                    } else if a.current_activity == Activity::Missing {
+                        widgets::game_button(ui, "聯絡不上", NAVY_LIGHT, false);
                     } else if a.is_locked() {
                         widgets::game_button(ui, "通告進行中", NAVY_LIGHT, false);
                     } else if !gig.is_available(a.stats.recognition_tier()) {
@@ -840,7 +654,7 @@ pub(crate) fn shop_panel(
                             office_tier_text(office_tier)
                         ))
                         .font(theme::font(FONT_HEADING))
-                        .color(Color32::WHITE),
+                        .color(TEXT_HI),
                     );
                     ui.add_space(4.0);
                     if let Some(next) = office::next_upgrade(office_tier, &office_upgrades) {
@@ -851,11 +665,15 @@ pub(crate) fn shop_panel(
                             ))
                             .color(GOLD),
                         );
-                        widgets::chip(ui, &format!("藝人名額 +{}", next.max_artists_bonus), MINT);
+                        widgets::chip(
+                            ui,
+                            &format!("藝人名額 +{}", next.max_artists_bonus),
+                            CHIP_GOOD,
+                        );
                         widgets::chip(
                             ui,
                             &format!("訓練費 -{}%", next.training_cost_discount_pct),
-                            SKY,
+                            CHIP_GOOD,
                         );
                         ui.add_space(4.0);
                         let ok = office::can_afford(balance, next);
@@ -916,20 +734,14 @@ pub(crate) fn shop_panel(
                                     .unwrap_or("服裝模特");
                                 widgets::portrait(ui, egui::vec2(60.0, 70.0), name, 0, Some(cloth));
                                 ui.vertical(|ui| {
-                                    ui.label(
-                                        egui::RichText::new(&outfit.name).color(Color32::WHITE),
-                                    );
+                                    ui.label(egui::RichText::new(&outfit.name).color(TEXT_HI));
                                     ui.label(
                                         egui::RichText::new(widgets::money(outfit.cost.0))
                                             .color(GOLD),
                                     );
                                     ui.horizontal_wrapped(|ui| {
                                         for (tag, val) in &outfit.image_modifiers {
-                                            let c = if *val >= 0 {
-                                                tag_color(*tag)
-                                            } else {
-                                                FRAME_LIGHT
-                                            };
+                                            let c = if *val >= 0 { CHIP_GOOD } else { CHIP_BAD };
                                             widgets::chip(
                                                 ui,
                                                 &format!("{}{:+}", image_tag_text(*tag), val),
@@ -946,7 +758,7 @@ pub(crate) fn shop_panel(
                                         .as_ref()
                                         .is_some_and(|(_, a)| a.equipped_outfit == Some(outfit.id));
                                     if wearing {
-                                        widgets::chip(ui, "◆ 穿戴中", MINT);
+                                        widgets::chip(ui, "◆ 穿戴中", CHIP_GOOD);
                                     } else if let Some((idx, a)) = &wearer {
                                         if widgets::game_button(
                                             ui,
@@ -962,7 +774,7 @@ pub(crate) fn shop_panel(
                                             });
                                         }
                                     } else {
-                                        widgets::chip(ui, "已擁有", MINT);
+                                        widgets::chip(ui, "已擁有", CHIP_GOOD);
                                     }
                                 } else {
                                     let ok = balance.0 >= outfit.cost.0;
@@ -999,16 +811,16 @@ pub(crate) fn recruit_panel(ui: &mut egui::Ui, game: &mut GameWorld, indices: &[
         ui.label(
             egui::RichText::new("星探筆記")
                 .font(theme::font(FONT_HEADING))
-                .color(SKY),
+                .color(GOLD),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             widgets::chip(
                 ui,
                 &format!("名額 {}/{}", artist_count, max_artists),
                 if artist_count < max_artists {
-                    MINT
+                    CHIP_GOOD
                 } else {
-                    ROSE
+                    CHIP_BAD
                 },
             );
         });
@@ -1039,7 +851,7 @@ pub(crate) fn recruit_panel(ui: &mut egui::Ui, game: &mut GameWorld, indices: &[
                 ui.label(
                     egui::RichText::new(&def.name)
                         .font(theme::font(FONT_HEADING))
-                        .color(Color32::WHITE),
+                        .color(TEXT_HI),
                 );
                 ui.label(egui::RichText::new(format!("{}歲", def.starting_age)).color(TEXT_DIM));
             });
@@ -1096,7 +908,7 @@ pub(crate) fn recruit_panel(ui: &mut egui::Ui, game: &mut GameWorld, indices: &[
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("形象").color(TEXT_DIM));
                 for (tag, _) in &tags[..2] {
-                    widgets::chip(ui, image_tag_text(*tag), tag_color(*tag));
+                    widgets::chip(ui, image_tag_text(*tag), CHIP_INFO);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(

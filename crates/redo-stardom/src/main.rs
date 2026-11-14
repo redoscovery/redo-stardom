@@ -5,6 +5,7 @@ use bevy_egui::{EguiContexts, EguiPlugin};
 mod data_loading;
 mod dev_capture;
 mod game_bridge;
+mod prefs;
 mod scene;
 mod states;
 mod ui;
@@ -34,6 +35,7 @@ fn main() {
                 }),
         )
         .add_plugins(EguiPlugin::default())
+        .insert_resource(prefs::Preferences::load())
         .init_state::<AppState>()
         .add_plugins(scene::ScenePlugin)
         .add_plugins(ui::UiPlugin)

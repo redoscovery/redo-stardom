@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass, EguiTextureHandle, egui};
 
+use crate::game_bridge::GameWorld;
 use crate::scene::{CurrentScene, Layouts};
 use crate::states::AppState;
 
@@ -14,9 +15,11 @@ pub mod events;
 pub mod main_menu;
 pub mod office;
 pub mod panels;
+pub mod profile;
 pub mod theme;
 pub mod week_plan;
 pub mod week_report;
+pub mod week_show;
 pub mod widgets;
 
 pub struct UiPlugin;
@@ -32,7 +35,7 @@ impl Plugin for UiPlugin {
         // Main menu (only in MainMenu state)
         app.add_plugins(main_menu::MainMenuPlugin);
         app.add_systems(OnEnter(AppState::InGame), reset_session);
-        app.add_systems(Update, register_portraits);
+        app.add_systems(Update, (register_portraits, register_event_cgs));
 
         // InGame overlays on top of the pixel scene. Each system returns early
         // when its scene is not active; modals (events, week report) come last.
@@ -45,6 +48,8 @@ impl Plugin for UiPlugin {
                 ending::ending_ui,
                 ceremony::ceremony_ui,
                 events::events_ui,
+                events::renewal_ui,
+                week_show::week_show_ui,
                 week_report::week_report_ui,
             )
                 .chain()
@@ -99,6 +104,48 @@ fn register_portraits(
         let size = egui::vec2(image.width() as f32, image.height() as f32);
         let texture = contexts.add_image(EguiTextureHandle::Strong(handle.clone()));
         widgets::register_portrait(name, texture, size);
+        false
+    });
+}
+
+/// Hand the event pictures named by the script catalog, and the weekly
+/// activity scenes, to egui once loaded.
+fn register_event_cgs(
+    mut contexts: EguiContexts,
+    game: Option<Res<GameWorld>>,
+    assets: Res<AssetServer>,
+    images: Res<Assets<Image>>,
+    mut pending: Local<Option<Vec<PendingPortrait>>>,
+) {
+    if pending.is_none() {
+        let Some(game) = game else { return };
+        let mut slugs: Vec<String> = game
+            .0
+            .script_catalog
+            .iter()
+            .filter_map(|s| s.cg.clone())
+            .collect();
+        slugs.extend(week_show::SCENES.iter().map(|s| s.to_string()));
+        slugs.sort();
+        slugs.dedup();
+        *pending = Some(
+            slugs
+                .into_iter()
+                .map(|slug| {
+                    let handle = assets.load(format!("sprites/events/{slug}.png"));
+                    (slug, handle)
+                })
+                .collect(),
+        );
+    }
+    let Some(list) = pending.as_mut() else { return };
+    list.retain(|(slug, handle)| {
+        let Some(image) = images.get(handle) else {
+            return true;
+        };
+        let size = egui::vec2(image.width() as f32, image.height() as f32);
+        let texture = contexts.add_image(EguiTextureHandle::Strong(handle.clone()));
+        widgets::register_cg(slug, texture, size);
         false
     });
 }

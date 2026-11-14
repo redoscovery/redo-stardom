@@ -19,6 +19,7 @@ use crate::ui::ending::EndingCard;
 use crate::ui::office::OfficeWindow;
 use crate::ui::week_plan::{PlannedActivity, WeekPlan};
 use crate::ui::week_report::WeekReport;
+use crate::ui::week_show::WeekShow;
 
 pub struct DevCapturePlugin;
 
@@ -248,6 +249,80 @@ fn tour(
             }
         }
         28 => shot(&mut commands, &dir, "15-office-premium"),
+        29 => {
+            // A random event with a picture, cast on the first artist.
+            if let Some(g) = game.as_deref_mut() {
+                finish_scripts(g);
+                let id = stardom_core::narrative::ScriptId(702);
+                let artist = g.0.artists[0].id;
+                g.0.script_queue.push(id);
+                g.0.script_cast.push((id, artist));
+            }
+            dialogue.reset();
+        }
+        30 => shot(&mut commands, &dir, "16-event-cg"),
+        31 => {
+            // A full week played day by day: training, a job and a rest.
+            dialogue.reset();
+            *scene = CurrentScene::Office;
+            if let Some(g) = game.as_mut() {
+                finish_scripts(g);
+                g.0.phase = stardom_core::game::GamePhase::MainGame;
+                plan.clear();
+                if let Some(c) = catalogs.as_ref() {
+                    for (i, t) in c.training.iter().take(3).enumerate() {
+                        plan.assign(i, PlannedActivity::Training(t.clone()));
+                    }
+                    if let Some(j) = c.jobs.first() {
+                        plan.assign(3, PlannedActivity::Job(j.clone()));
+                    }
+                }
+                plan.assign(4, PlannedActivity::Rest);
+                let report = execute_week(g, &plan);
+                plan.clear();
+                if let Some(mut show) = WeekShow::from_game(
+                    &g.0,
+                    "第一年 第一週 行程".into(),
+                    crate::prefs::WeekShowMode::AllAtOnce,
+                ) {
+                    show.skip_to_day(1.0);
+                    commands.insert_resource(show);
+                }
+                commands.insert_resource(report);
+            }
+        }
+        32 => shot(&mut commands, &dir, "17-week-show"),
+        33 => {
+            // The same week played one artist at a time (the default).
+            commands.remove_resource::<WeekShow>();
+            if let Some(g) = game.as_deref()
+                && let Some(mut show) = WeekShow::from_game(
+                    &g.0,
+                    "第一年 第一週 行程".into(),
+                    crate::prefs::WeekShowMode::OneByOne,
+                )
+            {
+                show.skip_to_day(1.0);
+                commands.insert_resource(show);
+            }
+        }
+        34 => shot(&mut commands, &dir, "18-week-show-single"),
+        35 => {
+            // A contract that ran out: the renewal talk.
+            commands.remove_resource::<WeekShow>();
+            commands.remove_resource::<WeekReport>();
+            if let Some(g) = game.as_mut() {
+                g.0.active_crises.clear();
+                g.0.pending_ceremonies.clear();
+                if let Some(a) = g.0.artists.first_mut() {
+                    a.stats.recognition = 2_500;
+                    a.commission_rate = 0.30;
+                    let id = a.id;
+                    g.0.pending_renewals.push(id);
+                }
+            }
+        }
+        36 => shot(&mut commands, &dir, "19-renewal"),
         _ => {
             exit.write(AppExit::Success);
         }

@@ -171,7 +171,7 @@ fn main_menu_ui(
                 screen.center_bottom() - egui::vec2(0.0, 8.0),
                 egui::Align2::CENTER_BOTTOM,
                 "REDÓSCOVERY 系列  v0.1.1",
-                theme::font(FONT_SMALL),
+                theme::font(FONT_BODY),
                 TEXT_DIM,
             );
         });

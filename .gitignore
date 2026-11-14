@@ -29,3 +29,6 @@ saves/
 
 # Art generation run logs
 tools/art/*.log
+
+# Player preferences written by the game
+config/preferences.toml

@@ -6,6 +6,7 @@ use bevy_egui::{EguiContexts, egui};
 use stardom_core::calendar::WEEKS_PER_YEAR;
 use stardom_core::game::GameCommand;
 use stardom_core::office;
+use stardom_core::types::Activity;
 
 use crate::data_loading::GameCatalogs;
 use crate::game_bridge::{GameWorld, SaveSlots};
@@ -18,7 +19,9 @@ use super::panels;
 use super::theme::{self, *};
 use super::week_plan::WeekPlan;
 use super::week_report::WeekReport;
+use super::week_show::WeekShow;
 use super::widgets;
+use crate::prefs::Preferences;
 
 /// Which office window is open.
 #[derive(Resource, Default, Clone, Copy, PartialEq, Eq, Debug)]
@@ -166,6 +169,7 @@ pub fn office_ui(
     ending: Res<EndingCard>,
     mut save_note: Local<Option<String>>,
     mut save_slots: ResMut<SaveSlots>,
+    mut prefs: ResMut<Preferences>,
 ) {
     if *scene != CurrentScene::Office {
         return;
@@ -181,6 +185,7 @@ pub fn office_ui(
     let cutscene = !game.0.script_queue.is_empty();
     let blocked = report.is_some()
         || !game.0.active_crises.is_empty()
+        || !game.0.pending_renewals.is_empty()
         || !game.0.pending_ceremonies.is_empty()
         || cutscene
         || ending.is_shown();
@@ -288,6 +293,7 @@ pub fn office_ui(
             h: cell.1 as f32,
         };
         let status = match seat_pose(&game, &plan, i) {
+            None if artist.current_activity == Activity::Missing => "聯絡不上".to_string(),
             None if artist.is_locked() => format!("通告中，還要 {} 週", artist.locked_weeks),
             None => "外出工作中".to_string(),
             Some(_) => plan
@@ -355,7 +361,7 @@ pub fn office_ui(
                 .map(|a| a.name.clone())
                 .unwrap_or_default();
             let mut cancel_gig = false;
-            close = !game_window(ctx, &name, egui::vec2(820.0, 600.0), |ui| {
+            close = !game_window_on(ctx, &name, egui::vec2(820.0, 640.0), WOOD, |ui| {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
@@ -384,7 +390,7 @@ pub fn office_ui(
                 ui.label(
                     egui::RichText::new(format!("「{hint}」"))
                         .font(theme::font(FONT_HEADING))
-                        .color(Color32::WHITE),
+                        .color(TEXT_HI),
                 );
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
@@ -409,6 +415,17 @@ pub fn office_ui(
                     }
                     if let Some(note) = save_note.as_deref() {
                         ui.label(egui::RichText::new(note).color(TEXT_DIM));
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("本週行程").color(GOLD));
+                    let mode = prefs.week_show;
+                    if widgets::game_button(ui, mode.label(), NAVY_LIGHT, true)
+                        .on_hover_text("點一下切換：逐位播放／一次全部")
+                        .clicked()
+                    {
+                        prefs.week_show = mode.toggled();
+                        prefs.save();
                     }
                 });
                 ui.add_space(6.0);
@@ -453,7 +470,7 @@ pub fn office_ui(
                     ui.set_width(380.0);
                     ui.label(
                         egui::RichText::new("還有藝人沒排行程，這週就讓他們自由活動嗎？")
-                            .color(Color32::WHITE),
+                            .color(TEXT_HI),
                     );
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
@@ -477,6 +494,10 @@ pub fn office_ui(
 
     if advance {
         let report = execute_week(&mut game, &plan);
+        let title = report.title.replace("結算", "行程");
+        if let Some(show) = WeekShow::from_game(&game.0, title, prefs.week_show) {
+            commands.insert_resource(show);
+        }
         commands.insert_resource(report);
         plan.clear();
     }
@@ -489,6 +510,18 @@ pub fn game_window(
     size: egui::Vec2,
     add: impl FnOnce(&mut egui::Ui),
 ) -> bool {
+    game_window_on(ctx, title, size, NAVY, add)
+}
+
+/// [`game_window`] with a different background (e.g. the wooden desk under
+/// the artist dossier).
+pub fn game_window_on(
+    ctx: &egui::Context,
+    title: &str,
+    size: egui::Vec2,
+    fill: Color32,
+    add: impl FnOnce(&mut egui::Ui),
+) -> bool {
     let mut open = true;
     egui::Window::new(egui::RichText::new(title).color(GOLD))
         .id(egui::Id::new(("game_window", title)))
@@ -499,7 +532,7 @@ pub fn game_window(
         .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, -20.0))
         .frame(
             egui::Frame::new()
-                .fill(NAVY)
+                .fill(fill)
                 .stroke(egui::Stroke::new(2.0, FRAME_LIGHT))
                 .inner_margin(egui::Margin::same(12)),
         )
@@ -526,7 +559,7 @@ fn outfit_picker(ui: &mut egui::Ui, game: &mut GameWorld, idx: usize) {
     ui.horizontal_wrapped(|ui| {
         for o in &owned {
             if equipped == Some(o.id) {
-                widgets::chip(ui, &format!("◆ {}（穿著中）", o.name), MINT);
+                widgets::chip(ui, &format!("◆ {}（穿著中）", o.name), CHIP_GOOD);
             } else if widgets::game_button(ui, &format!("換上{}", o.name), TEAL, true).clicked() {
                 cmd = Some(GameCommand::EquipOutfit {
                     artist_index: idx,

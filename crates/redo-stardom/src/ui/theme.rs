@@ -21,7 +21,6 @@ pub const ROSE: Color32 = Color32::from_rgb(0xdd, 0x44, 0x55);
 pub const PINK: Color32 = Color32::from_rgb(0xff, 0x99, 0xaa);
 pub const TEAL: Color32 = Color32::from_rgb(0x33, 0x99, 0x88);
 pub const MINT: Color32 = Color32::from_rgb(0x6f, 0xe0, 0xb8);
-pub const BLUE: Color32 = Color32::from_rgb(0x55, 0x66, 0xcc);
 pub const SKY: Color32 = Color32::from_rgb(0xbb, 0xcc, 0xff);
 pub const VIOLET: Color32 = Color32::from_rgb(0x9a, 0x6a, 0xd6);
 
@@ -29,6 +28,29 @@ pub const SKIN: Color32 = Color32::from_rgb(0xff, 0xdd, 0xcc);
 pub const SKIN_SHADE: Color32 = Color32::from_rgb(0xee, 0xaa, 0x99);
 pub const BROWN: Color32 = Color32::from_rgb(0x77, 0x33, 0x33);
 
+// ── Text colours ──
+//
+// Every piece of text uses one of these roles, so a screen never reads as a
+// patchwork. Accent colours (ROSE, MINT, SKY…) are for icons, buttons, chips
+// and effects, not for text.
+//
+// On dark surfaces (navy, wood, ink):
+//   TEXT_HI    names, card titles, hovered/selected items
+//   TEXT       body text
+//   TEXT_DIM   secondary info, hints, labels
+//   TEXT_FAINT disabled
+//   GOLD       window/section titles and money
+//   UP / DOWN  good / bad changes and warnings
+// On paper (report cards, dossier): PAPER_TEXT, PAPER_DIM, PAPER_UP, PAPER_DOWN.
+//
+// Chips (small tags) take their colour from what they mean, never from
+// the subject: CHIP_INFO neutral facts, CHIP_REQ requirements and ranks,
+// CHIP_GOOD gains and done states, CHIP_BAD costs and problems.
+pub const CHIP_INFO: Color32 = FRAME_LIGHT;
+pub const CHIP_REQ: Color32 = GOLD;
+pub const CHIP_GOOD: Color32 = MINT;
+pub const CHIP_BAD: Color32 = ROSE;
+pub const TEXT_HI: Color32 = Color32::WHITE;
 pub const TEXT: Color32 = Color32::from_rgb(0xec, 0xe6, 0xda);
 pub const TEXT_DIM: Color32 = Color32::from_rgb(0x99, 0xaa, 0xbb);
 pub const TEXT_FAINT: Color32 = Color32::from_rgb(0x66, 0x70, 0x88);
@@ -39,6 +61,9 @@ pub const WOOD_LIGHT: Color32 = Color32::from_rgb(0x8b, 0x5e, 0x3c);
 pub const PAPER: Color32 = Color32::from_rgb(0xc8, 0x9a, 0x6a);
 pub const PAPER_DARK: Color32 = Color32::from_rgb(0x9a, 0x6c, 0x48);
 pub const PAPER_TEXT: Color32 = Color32::from_rgb(0x2a, 0x16, 0x10);
+pub const PAPER_DIM: Color32 = Color32::from_rgb(0x5e, 0x3a, 0x26);
+pub const PAPER_UP: Color32 = Color32::from_rgb(0x1f, 0x6a, 0x2c);
+pub const PAPER_DOWN: Color32 = Color32::from_rgb(0x9c, 0x1c, 0x24);
 
 // Message window (game log)
 pub const LOG_BG: Color32 = Color32::from_rgb(0x0f, 0x24, 0x20);
@@ -48,12 +73,28 @@ pub const UP: Color32 = Color32::from_rgb(0x66, 0xdd, 0x77);
 pub const DOWN: Color32 = Color32::from_rgb(0xff, 0x66, 0x66);
 
 /// Font sizes that are integer multiples of the 12px pixel font's half-size,
-/// so glyphs stay crisp on both 1x and 2x displays.
-pub const FONT_SMALL: f32 = 12.0;
+/// so glyphs stay crisp on both 1x and 2x displays. One size per role:
+/// - `FONT_HUGE`: title cards (main menu, ending, ceremony winner)
+/// - `FONT_BIG`: window and modal titles
+/// - `FONT_HEADING`: card titles, names, section titles
+/// - `FONT_HEADING`: also dialogue lines (AVG box, crisis, renewal talk)
+/// - `FONT_BODY`: everything else, numbers and money included
+///
+/// Title cards may use PINK for the small kicker line above the title.
 pub const FONT_BODY: f32 = 12.0;
 pub const FONT_HEADING: f32 = 18.0;
 pub const FONT_BIG: f32 = 24.0;
 pub const FONT_HUGE: f32 = 48.0;
+
+/// Colour for a change that is `good` or not, on dark or on paper.
+pub fn delta_color(good: bool, on_paper: bool) -> Color32 {
+    match (good, on_paper) {
+        (true, false) => UP,
+        (false, false) => DOWN,
+        (true, true) => PAPER_UP,
+        (false, true) => PAPER_DOWN,
+    }
+}
 
 pub fn font(size: f32) -> FontId {
     FontId::new(size, FontFamily::Proportional)
@@ -64,7 +105,7 @@ pub fn apply_style(ctx: &egui::Context) {
     let mut style = (*ctx.style()).clone();
 
     style.text_styles = [
-        (TextStyle::Small, font(FONT_SMALL)),
+        (TextStyle::Small, font(FONT_BODY)),
         (TextStyle::Body, font(FONT_BODY)),
         (TextStyle::Button, font(FONT_BODY)),
         (TextStyle::Heading, font(FONT_HEADING)),
