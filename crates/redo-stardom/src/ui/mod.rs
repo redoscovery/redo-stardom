@@ -17,6 +17,7 @@ pub mod office;
 pub mod panels;
 pub mod profile;
 pub mod theme;
+pub mod transition;
 pub mod week_plan;
 pub mod week_report;
 pub mod week_show;
@@ -51,6 +52,7 @@ impl Plugin for UiPlugin {
                 events::renewal_ui,
                 week_show::week_show_ui,
                 week_report::week_report_ui,
+                transition::transition_ui,
             )
                 .chain()
                 .run_if(in_state(AppState::InGame)),
