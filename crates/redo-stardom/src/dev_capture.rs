@@ -8,6 +8,7 @@ use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy_egui::EguiContexts;
 
 use stardom_core::game::GameCommand;
+use stardom_core::minigame::{MiniGame, MiniGameKind};
 
 use crate::data_loading::GameCatalogs;
 use crate::game_bridge::GameWorld;
@@ -17,6 +18,7 @@ use crate::ui::advance::execute_week;
 use crate::ui::avg::{Dialogue, LocationPanel};
 use crate::ui::ceremony::CeremonyClock;
 use crate::ui::ending::EndingCard;
+use crate::ui::minigame::{MiniGameRun, Stage};
 use crate::ui::office::OfficeWindow;
 use crate::ui::week_plan::{PlannedActivity, WeekPlan};
 use crate::ui::week_report::WeekReport;
@@ -69,6 +71,18 @@ fn visit(game: &mut GameWorld, scene: &mut CurrentScene, slug: &str, meet: Optio
     {
         game.command(GameCommand::VisitLocation { location: id });
         *scene = CurrentScene::Location(id);
+    }
+}
+
+/// A made-up finishing gig for the first artist.
+fn demo_stage(game: &Option<ResMut<GameWorld>>, kind: MiniGameKind) -> Stage {
+    let artist = game.as_ref().and_then(|g| g.0.artists.first());
+    Stage {
+        artist: artist.map_or(stardom_core::types::ArtistId(0), |a| a.id),
+        name: artist.map_or_else(String::new, |a| a.name.clone()),
+        gig: "綜藝節目通告".to_string(),
+        kind,
+        ease: 0.5,
     }
 }
 
@@ -352,6 +366,69 @@ fn tour(
             }
         }
         38 => shot(&mut commands, &dir, "20-stage-name"),
+        39 => {
+            // A gig wrapping up: its mini-game, from the title card on.
+            if let Some(g) = game.as_mut() {
+                g.command(GameCommand::LeaveLocation);
+            }
+            *scene = CurrentScene::Office;
+            dialogue.reset();
+            if let Some(run) = MiniGameRun::new(vec![demo_stage(&game, MiniGameKind::Rhythm)]) {
+                commands.insert_resource(run);
+            }
+        }
+        40 => shot(&mut commands, &dir, "21-minigame-intro"),
+        41..=48 => {
+            if tour.step % 2 == 1 {
+                let kind = match tour.step {
+                    41 => MiniGameKind::Rhythm,
+                    43 => MiniGameKind::Buzzer,
+                    45 => MiniGameKind::Pose,
+                    _ => MiniGameKind::Mark,
+                };
+                let mut mg = MiniGame::new(kind, 7, 0.5);
+                match &mut mg {
+                    MiniGame::Rhythm(r) => {
+                        r.update(3.0);
+                        let first = r.notes[0].arrow;
+                        r.time = r.notes[0].time;
+                        r.press(first);
+                    }
+                    MiniGame::Buzzer(b) => {
+                        b.results.push(Some(0.31));
+                        b.time = b.lit_at + 0.05;
+                    }
+                    MiniGame::Pose(p) => {
+                        p.time = 3.0;
+                        p.entered = 1;
+                    }
+                    MiniGame::Mark(m) => {
+                        m.results.push((m.mark, 1.0));
+                    }
+                }
+                let stage = demo_stage(&game, kind);
+                commands.insert_resource(MiniGameRun::playing(stage, mg, false));
+            } else {
+                let name = match tour.step {
+                    42 => "22-minigame-rhythm",
+                    44 => "23-minigame-buzzer",
+                    46 => "24-minigame-pose",
+                    _ => "25-minigame-mark",
+                };
+                shot(&mut commands, &dir, name);
+            }
+        }
+        49 => {
+            let mut mg = MiniGame::new(MiniGameKind::Mark, 7, 0.5);
+            if let MiniGame::Mark(m) = &mut mg {
+                for _ in 0..3 {
+                    m.results.push((m.mark, 0.9));
+                }
+            }
+            let stage = demo_stage(&game, MiniGameKind::Mark);
+            commands.insert_resource(MiniGameRun::playing(stage, mg, true));
+        }
+        50 => shot(&mut commands, &dir, "26-minigame-result"),
         _ => {
             exit.write(AppExit::Success);
         }

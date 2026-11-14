@@ -12,14 +12,14 @@ use crate::data_loading::GameCatalogs;
 use crate::game_bridge::{GameWorld, SaveSlots};
 use crate::scene::{CurrentScene, Layouts, Rect4, SCALE, Secretary, seat_pose};
 
-use super::advance::execute_week;
+use super::advance::start_week;
 use super::display::office_tier_text;
 use super::ending::EndingCard;
+use super::minigame::{MiniGameRun, finishing_stages};
 use super::panels;
 use super::theme::{self, *};
 use super::week_plan::WeekPlan;
 use super::week_report::WeekReport;
-use super::week_show::WeekShow;
 use super::widgets;
 use crate::prefs::Preferences;
 
@@ -166,6 +166,7 @@ pub fn office_ui(
     mut window: ResMut<OfficeWindow>,
     mut secretary: ResMut<Secretary>,
     report: Option<Res<WeekReport>>,
+    minigames: Option<Res<MiniGameRun>>,
     ending: Res<EndingCard>,
     mut save_note: Local<Option<String>>,
     mut save_slots: ResMut<SaveSlots>,
@@ -184,6 +185,7 @@ pub fn office_ui(
     let tier = office_layout.tier(game.0.company.office_tier);
     let cutscene = !game.0.script_queue.is_empty();
     let blocked = report.is_some()
+        || minigames.is_some()
         || !game.0.active_crises.is_empty()
         || !game.0.pending_renewals.is_empty()
         || !game.0.pending_ceremonies.is_empty()
@@ -429,6 +431,21 @@ pub fn office_ui(
                     }
                 });
                 ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("通告").color(GOLD));
+                    let label = if prefs.minigames {
+                        "親自上場"
+                    } else {
+                        "自動判定"
+                    };
+                    if widgets::game_button(ui, label, NAVY_LIGHT, true)
+                        .on_hover_text("通告結束那週要不要玩小遊戲")
+                        .clicked()
+                    {
+                        prefs.minigames = !prefs.minigames;
+                        prefs.save();
+                    }
+                });
+                ui.horizontal(|ui| {
                     ui.label(egui::RichText::new("音效").color(GOLD));
                     let label = if prefs.sound { "開" } else { "關" };
                     if widgets::game_button(ui, label, NAVY_LIGHT, true).clicked() {
@@ -500,13 +517,17 @@ pub fn office_ui(
     }
 
     if advance {
-        let report = execute_week(&mut game, &plan);
-        let title = report.title.replace("結算", "行程");
-        if let Some(show) = WeekShow::from_game(&game.0, title, prefs.week_show) {
-            commands.insert_resource(show);
+        // Gigs wrapping up this week are played as mini-games first.
+        let stages = if prefs.minigames {
+            finishing_stages(&game.0, &plan)
+        } else {
+            vec![]
+        };
+        if let Some(run) = MiniGameRun::new(stages) {
+            commands.insert_resource(run);
+        } else {
+            start_week(&mut commands, &mut game, &mut plan, prefs.week_show);
         }
-        commands.insert_resource(report);
-        plan.clear();
     }
 }
 

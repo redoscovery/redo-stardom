@@ -40,6 +40,8 @@ pub struct Preferences {
     pub week_show: WeekShowMode,
     /// Sound effects on.
     pub sound: bool,
+    /// Play a mini-game for each gig that wraps up (otherwise auto-resolve).
+    pub minigames: bool,
 }
 
 impl Default for Preferences {
@@ -47,6 +49,7 @@ impl Default for Preferences {
         Self {
             week_show: WeekShowMode::default(),
             sound: true,
+            minigames: true,
         }
     }
 }
@@ -80,15 +83,21 @@ mod tests {
         let p = Preferences {
             week_show: WeekShowMode::AllAtOnce,
             sound: false,
+            minigames: false,
         };
         let text = toml::to_string(&p).unwrap();
-        assert_eq!(text.trim(), "week_show = \"all_at_once\"\nsound = false");
+        assert_eq!(
+            text.trim(),
+            "week_show = \"all_at_once\"\nsound = false\nminigames = false"
+        );
         let back: Preferences = toml::from_str(&text).unwrap();
         assert_eq!(back.week_show, WeekShowMode::AllAtOnce);
         assert!(!back.sound);
-        // an old file without `sound` keeps sound on
+        assert!(!back.minigames);
+        // an old file without `sound` or `minigames` keeps both on
         let old: Preferences = toml::from_str("week_show = \"one_by_one\"").unwrap();
         assert_eq!(old.week_show, WeekShowMode::OneByOne);
         assert!(old.sound);
+        assert!(old.minigames);
     }
 }

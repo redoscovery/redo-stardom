@@ -7,6 +7,24 @@ use crate::game_bridge::GameWorld;
 
 use super::week_plan::{PlannedActivity, WeekPlan};
 use super::week_report::{ReportEntry, WeekReport};
+use super::week_show::WeekShow;
+use crate::prefs::WeekShowMode;
+
+/// Run the planned week and queue its show and report.
+pub(crate) fn start_week(
+    commands: &mut Commands,
+    game: &mut ResMut<GameWorld>,
+    plan: &mut WeekPlan,
+    mode: WeekShowMode,
+) {
+    let report = execute_week(game, plan);
+    let title = report.title.replace("結算", "行程");
+    if let Some(show) = WeekShow::from_game(&game.0, title, mode) {
+        commands.insert_resource(show);
+    }
+    commands.insert_resource(report);
+    plan.clear();
+}
 
 pub(crate) fn execute_week(game: &mut ResMut<GameWorld>, plan: &WeekPlan) -> WeekReport {
     // Snapshot before executing

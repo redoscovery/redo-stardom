@@ -13,6 +13,7 @@ pub mod display;
 pub mod ending;
 pub mod events;
 pub mod main_menu;
+pub mod minigame;
 pub mod office;
 pub mod panels;
 pub mod profile;
@@ -53,6 +54,7 @@ impl Plugin for UiPlugin {
                 ceremony::ceremony_ui,
                 events::events_ui,
                 events::renewal_ui,
+                minigame::minigame_ui,
                 week_show::week_show_ui,
                 week_report::week_report_ui,
                 transition::transition_ui,
