@@ -117,6 +117,12 @@ pub fn ceremony_ui(
                 );
             }
             if revealed {
+                let sfx = if c.winner.is_some() {
+                    crate::audio::Sfx::Fanfare
+                } else {
+                    crate::audio::Sfx::Fail
+                };
+                crate::audio::play_once(ui.ctx(), ("ceremony", start.to_bits()), sfx);
                 let (name, colour, sub) = match &c.winner {
                     Some(w) => (w.as_str(), GOLD, "恭喜！"),
                     None => (rival, TEXT_DIM, "這次差了一點。明年再來！"),

@@ -156,6 +156,13 @@ pub fn week_report_ui(
             let count = |v: i64| (v as f64 * totals_t) as i64;
             ui.add_space(10.0);
             let net = report.total_income - report.total_expenses;
+            if totals_t > 0.0 && report.total_income > 0 {
+                crate::audio::play_once(
+                    ui.ctx(),
+                    ("report_cash", &report.title),
+                    crate::audio::Sfx::Cash,
+                );
+            }
             ui.horizontal(|ui| {
                 widgets::icon(ui, &widgets::ICON_COIN, 18.0, GOLD_DEEP);
                 ui.label(

@@ -428,6 +428,14 @@ pub fn office_ui(
                         prefs.save();
                     }
                 });
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("音效").color(GOLD));
+                    let label = if prefs.sound { "開" } else { "關" };
+                    if widgets::game_button(ui, label, NAVY_LIGHT, true).clicked() {
+                        prefs.sound = !prefs.sound;
+                        prefs.save();
+                    }
+                });
                 ui.add_space(6.0);
                 if !rumours.is_empty() {
                     ui.label(egui::RichText::new("◆ 最近聽到的傳聞").color(GOLD));

@@ -2,6 +2,7 @@ use bevy::prelude::*;
 use bevy::window::WindowResolution;
 use bevy_egui::{EguiContexts, EguiPlugin};
 
+mod audio;
 mod data_loading;
 mod dev_capture;
 mod game_bridge;
@@ -41,7 +42,8 @@ fn main() {
         .add_plugins(scene::ScenePlugin)
         .add_plugins(ui::UiPlugin)
         .add_plugins(dev_capture::DevCapturePlugin)
-        .add_systems(Startup, setup_camera)
+        .add_systems(Startup, (setup_camera, audio::load_sfx))
+        .add_systems(bevy_egui::EguiPrimaryContextPass, audio::play_sfx)
         .add_systems(
             Update,
             configure_egui_fonts.run_if(resource_exists::<FontsNotConfigured>),

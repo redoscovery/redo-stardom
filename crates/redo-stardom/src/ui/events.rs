@@ -25,6 +25,16 @@ pub fn events_ui(
 
     // Handle one crisis at a time.
     let (artist_idx, crisis) = game.0.active_crises[0].clone();
+    crate::audio::play_once(
+        ctx,
+        (
+            "crisis",
+            crisis.id,
+            artist_idx,
+            game.0.calendar.total_weeks_elapsed,
+        ),
+        crate::audio::Sfx::Alarm,
+    );
     let artist = game.0.artists.get(artist_idx);
     let artist_name = artist
         .map(|a| a.name.clone())

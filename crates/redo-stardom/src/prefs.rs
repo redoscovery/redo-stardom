@@ -34,10 +34,21 @@ impl WeekShowMode {
     }
 }
 
-#[derive(Resource, Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Resource, Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
     pub week_show: WeekShowMode,
+    /// Sound effects on.
+    pub sound: bool,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            week_show: WeekShowMode::default(),
+            sound: true,
+        }
+    }
 }
 
 impl Preferences {
@@ -68,12 +79,16 @@ mod tests {
         assert_eq!(Preferences::default().week_show, WeekShowMode::OneByOne);
         let p = Preferences {
             week_show: WeekShowMode::AllAtOnce,
+            sound: false,
         };
         let text = toml::to_string(&p).unwrap();
-        assert_eq!(text.trim(), "week_show = \"all_at_once\"");
+        assert_eq!(text.trim(), "week_show = \"all_at_once\"\nsound = false");
         let back: Preferences = toml::from_str(&text).unwrap();
         assert_eq!(back.week_show, WeekShowMode::AllAtOnce);
-        let empty: Preferences = toml::from_str("").unwrap();
-        assert_eq!(empty.week_show, WeekShowMode::OneByOne);
+        assert!(!back.sound);
+        // an old file without `sound` keeps sound on
+        let old: Preferences = toml::from_str("week_show = \"one_by_one\"").unwrap();
+        assert_eq!(old.week_show, WeekShowMode::OneByOne);
+        assert!(old.sound);
     }
 }

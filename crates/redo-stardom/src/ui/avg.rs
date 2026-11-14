@@ -126,6 +126,7 @@ pub fn avg_ui(
         };
         let (advance, choice) = dialogue_box(ctx, &line, &mut dlg.shown);
         if let Some(i) = choice {
+            crate::audio::play(ctx, crate::audio::Sfx::Confirm);
             game.command(GameCommand::ChooseDialogue {
                 script_id: sid,
                 node_id: node.id,
@@ -134,6 +135,7 @@ pub fn avg_ui(
             dlg.node = node.choices[i].next_node;
             dlg.shown = 0.0;
         } else if advance && node.choices.is_empty() {
+            crate::audio::play(ctx, crate::audio::Sfx::Blip);
             dlg.node = node.next;
             dlg.shown = 0.0;
         }

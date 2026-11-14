@@ -13,6 +13,7 @@ use stardom_core::training::SkillTarget;
 use super::display::skill_text;
 use super::theme::{self, *};
 use super::widgets;
+use crate::audio::Sfx;
 use crate::prefs::WeekShowMode;
 
 /// Activity scene pictures in `assets/sprites/events/` (loaded with the event CGs).
@@ -169,6 +170,24 @@ fn caption(week: &ArtistWeek, day: usize, name: &str) -> String {
     lines[day % lines.len()].replace("{name}", name)
 }
 
+/// The sound for a day's stamp, if it has one.
+fn day_sfx(week: &ArtistWeek, day: usize) -> Option<Sfx> {
+    let last = day + 1 == week.days.len();
+    if last && let Some(outcome) = week.gig_outcome {
+        return Some(match outcome {
+            GigOutcome::Great | GigOutcome::Success => Sfx::Great,
+            GigOutcome::Mediocre => Sfx::Stamp,
+            GigOutcome::Failure => Sfx::Fail,
+        });
+    }
+    match week.days[day].result {
+        DayResult::Great => Some(Sfx::Great),
+        DayResult::Good => Some(Sfx::Stamp),
+        DayResult::Fail => Some(Sfx::Fail),
+        DayResult::Plain => None,
+    }
+}
+
 /// The stamp shown for a day, if any.
 fn stamp(week: &ArtistWeek, day: usize) -> Option<(&'static str, Color32)> {
     let last = day + 1 == week.days.len();
@@ -264,6 +283,24 @@ pub fn week_show_ui(
 
     // Header: title and the day ribbon.
     let day = (((t - LEAD) / DAY).floor().max(-1.0) as i64).min(DAYS_PER_WEEK as i64 - 1);
+    // One sound as each day comes up: that day's result on the big stage,
+    // a plain stamp for the grid.
+    if day >= 0 {
+        let sfx = if show.one_by_one {
+            day_sfx(&show.stages[show.current].week, day as usize)
+        } else {
+            Some(Sfx::Stamp)
+        };
+        if let Some(sfx) = sfx {
+            let key = (
+                "week_show_day",
+                show.started.map(f64::to_bits),
+                show.current,
+                day,
+            );
+            crate::audio::play_once(ctx, key, sfx);
+        }
+    }
     p.text(
         Pos2::new(screen.center().x, screen.top() + 26.0),
         Align2::CENTER_CENTER,
@@ -777,6 +814,21 @@ mod tests {
     use super::*;
     use stardom_core::daily::DayLog;
     use stardom_core::types::ArtistId;
+
+    #[test]
+    fn day_sound_follows_the_result_and_the_gig_outcome() {
+        let mut w = ArtistWeek::plain(ArtistId(1), WeekKind::Rest, "休息");
+        assert_eq!(day_sfx(&w, 0), None);
+        w.days[0].result = DayResult::Great;
+        w.days[1].result = DayResult::Fail;
+        w.days[2].result = DayResult::Good;
+        assert_eq!(day_sfx(&w, 0), Some(Sfx::Great));
+        assert_eq!(day_sfx(&w, 1), Some(Sfx::Fail));
+        assert_eq!(day_sfx(&w, 2), Some(Sfx::Stamp));
+        // the gig's outcome decides the last day
+        w.gig_outcome = Some(GigOutcome::Failure);
+        assert_eq!(day_sfx(&w, 6), Some(Sfx::Fail));
+    }
 
     #[test]
     fn totals_merge_same_kind_and_drop_zero() {

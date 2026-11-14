@@ -664,6 +664,9 @@ pub fn tile(
         }
         ui.ctx().request_repaint();
     }
+    if resp.clicked() {
+        crate::audio::play(ui.ctx(), crate::audio::Sfx::Click);
+    }
     resp.on_hover_cursor(if enabled {
         egui::CursorIcon::PointingHand
     } else {
@@ -746,6 +749,9 @@ pub fn game_button(ui: &mut egui::Ui, text: &str, accent: Color32, enabled: bool
             theme::font(FONT_BODY),
             GOLD,
         );
+    }
+    if resp.clicked() {
+        crate::audio::play(ui.ctx(), crate::audio::Sfx::Click);
     }
     resp.on_hover_cursor(if enabled {
         egui::CursorIcon::PointingHand
