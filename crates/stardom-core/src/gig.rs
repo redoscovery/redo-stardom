@@ -45,6 +45,50 @@ pub struct GigDef {
     pub skill_gains: Vec<(SkillTarget, i32)>,
 }
 
+/// How well a gig went, from the ratio of success score to the tier's par score.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum GigOutcome {
+    Great,
+    Success,
+    Mediocre,
+    Failure,
+}
+
+impl GigOutcome {
+    pub fn from_ratio(ratio: f64) -> Self {
+        match ratio {
+            r if r >= 1.3 => Self::Great,
+            r if r >= 0.9 => Self::Success,
+            r if r >= 0.5 => Self::Mediocre,
+            _ => Self::Failure,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Great => "大成功",
+            Self::Success => "成功",
+            Self::Mediocre => "普通",
+            Self::Failure => "失敗",
+        }
+    }
+
+    /// (pay ×, recognition ×, reputation bonus, popularity change, extra stress)
+    pub fn modifiers(self) -> (f64, f64, i32, i32, i32) {
+        match self {
+            Self::Great => (1.3, 1.5, 2, 5, 0),
+            Self::Success => (1.0, 1.0, 0, 2, 0),
+            Self::Mediocre => (0.7, 0.5, -1, 0, 0),
+            Self::Failure => (0.3, 0.0, -5, -3, 10),
+        }
+    }
+}
+
+/// Stress above 60 eats into performance: 1% per point.
+pub fn stress_factor(stress: i32) -> f64 {
+    1.0 - ((stress - 60).max(0) as f64 / 100.0)
+}
+
 fn popularity_modifier(popularity: i32) -> f64 {
     1.0 + (popularity as f64 - 50.0) / 200.0
 }

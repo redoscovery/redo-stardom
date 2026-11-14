@@ -1,0 +1,30 @@
+// Trips: a week away that relieves stress and broadens the artist.
+[
+    TripDef(
+        id: TripId(1),
+        name: "北投溫泉兩天一夜",
+        cost: 15000,
+        stress_relief: 35,
+        confidence: 2,
+        image_changes: [(Pure, 1)],
+        skill_gains: [],
+    ),
+    TripDef(
+        id: TripId(2),
+        name: "墾丁海邊衝浪",
+        cost: 40000,
+        stress_relief: 45,
+        confidence: 5,
+        image_changes: [(Sexy, 2), (Funny, 2)],
+        skill_gains: [(Dance, 15)],
+    ),
+    TripDef(
+        id: TripId(3),
+        name: "京都古寺巡禮",
+        cost: 70000,
+        stress_relief: 50,
+        confidence: 3,
+        image_changes: [(Mysterious, 3), (Intellectual, 2)],
+        skill_gains: [(Creativity, 25), (Poise, 15)],
+    ),
+]

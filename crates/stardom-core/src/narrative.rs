@@ -14,6 +14,12 @@ pub enum ScriptTrigger {
     Visit(LocationId),
     /// Plays in the office at the start of a week (at most 2 per week).
     WeekStart,
+    /// Plays when the game ends (bankruptcy) or the goal period is over;
+    /// only the highest-priority eligible ending is queued.
+    Ending,
+    /// Per-artist coda after a goal-period ending: for each signed artist, the
+    /// highest-priority eligible epilogue whose `subject` is that artist.
+    Epilogue,
 }
 
 /// Extra requirements for a script to be queued; all must hold.
@@ -31,6 +37,13 @@ pub enum ScriptCondition {
     Seen(ScriptId),
     /// Percent chance (0..=100), rolled when the script is considered.
     Chance(u32),
+    /// The company went bankrupt.
+    Bankrupt,
+    /// At least this many awards have been won in total.
+    AwardsAtLeast(u32),
+    /// This artist has won at least one award.
+    AwardWonBy(ArtistId),
+    RecognitionAtLeast(ArtistId, i64),
 }
 
 impl ScriptTrigger {

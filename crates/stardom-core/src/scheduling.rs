@@ -1,5 +1,5 @@
 use crate::artist::Artist;
-use crate::gig::GigDef;
+use crate::gig::{GigDef, GigOutcome};
 use crate::job::JobDef;
 use crate::training::TrainingDef;
 use crate::types::Activity;
@@ -40,14 +40,24 @@ pub fn start_gig(artist: &mut Artist, gig: &GigDef) {
     artist.current_activity = Activity::Gig;
 }
 
-pub fn complete_gig(artist: &mut Artist, gig: &GigDef) -> i64 {
+pub fn complete_gig(artist: &mut Artist, gig: &GigDef, outcome: GigOutcome) -> i64 {
+    let (pay_mul, rec_mul, rep_bonus, pop_change, extra_stress) = outcome.modifiers();
     for (target, gain) in &gig.skill_gains {
         artist.skills.apply_gain(*target, *gain);
     }
-    artist.stats.add_recognition(gig.recognition_reward);
-    artist.stats.reputation = (artist.stats.reputation + gig.reputation_reward).clamp(-100, 100);
-    artist.stats.stress = (artist.stats.stress + gig.stress_cost).min(100);
-    gig.calculate_pay(artist.stats.popularity)
+    let reputation = if outcome == GigOutcome::Failure {
+        rep_bonus
+    } else {
+        gig.reputation_reward + rep_bonus
+    };
+    artist
+        .stats
+        .add_recognition((gig.recognition_reward as f64 * rec_mul) as i64);
+    artist.stats.reputation = (artist.stats.reputation + reputation).clamp(-100, 100);
+    artist.stats.stress = (artist.stats.stress + gig.stress_cost + extra_stress).min(100);
+    let pay = (gig.calculate_pay(artist.stats.popularity) as f64 * pay_mul) as i64;
+    artist.stats.popularity = (artist.stats.popularity + pop_change).clamp(0, 100);
+    pay
 }
 
 #[cfg(test)]
@@ -187,7 +197,7 @@ mod tests {
         let mut artist = make_artist();
         // popularity=50 → pay_mod=1.0 → pay=100000
         artist.stats.popularity = 50;
-        let pay = complete_gig(&mut artist, &make_gig());
+        let pay = complete_gig(&mut artist, &make_gig(), GigOutcome::Success);
         assert_eq!(artist.skills.acting, 50);
         assert_eq!(artist.stats.recognition, 50);
         assert_eq!(artist.stats.reputation, 3);

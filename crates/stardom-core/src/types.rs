@@ -11,7 +11,16 @@ macro_rules! id_newtype {
 }
 
 id_newtype!(
-    ArtistId, GigId, OutfitId, CrisisId, TrainingId, JobId, AwardId, LocationId
+    ArtistId,
+    GigId,
+    OutfitId,
+    CrisisId,
+    TrainingId,
+    JobId,
+    AwardId,
+    LocationId,
+    PhotoShootId,
+    TripId
 );
 
 /// Game currency. Stored as i64 to allow negative balances (debt).
@@ -39,13 +48,18 @@ pub enum Activity {
     PartTimeJob,
     Gig,
     Rest,
+    PhotoShoot,
+    Travel,
     Idle,
 }
 
 impl Activity {
     /// Whether this activity counts as public exposure (prevents popularity inactivity penalty).
     pub fn is_public(&self) -> bool {
-        matches!(self, Activity::Gig | Activity::PartTimeJob)
+        matches!(
+            self,
+            Activity::Gig | Activity::PartTimeJob | Activity::PhotoShoot
+        )
     }
 }
 

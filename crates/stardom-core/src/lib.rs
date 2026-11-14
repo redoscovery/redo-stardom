@@ -10,6 +10,7 @@ pub mod game;
 pub mod gig;
 pub mod gig_pool;
 pub mod job;
+pub mod leisure;
 pub mod location;
 pub mod minigame;
 pub mod narrative;
@@ -240,6 +241,12 @@ mod data_files {
                     }
                     _ if name.starts_with("outfits/") => drop(parse::<Vec<OutfitDef>>(&file)),
                     _ if name.starts_with("training/") => drop(parse::<Vec<TrainingDef>>(&file)),
+                    _ if name.starts_with("photoshoots/") => {
+                        drop(parse::<Vec<crate::leisure::PhotoShootDef>>(&file))
+                    }
+                    _ if name.starts_with("trips/") => {
+                        drop(parse::<Vec<crate::leisure::TripDef>>(&file))
+                    }
                     _ => panic!("unregistered data file {name}: add it to this test"),
                 }
             }
@@ -309,6 +316,9 @@ mod data_files {
             if let Some(subject) = s.subject {
                 assert!(artist_ids.contains(&subject), "{}: subject", s.name);
             }
+            if s.trigger == ScriptTrigger::Epilogue {
+                assert!(s.subject.is_some(), "{}: epilogue needs a subject", s.name);
+            }
             if let ScriptTrigger::Visit(loc) = s.trigger {
                 assert!(loc_ids.contains(&loc), "{}: location", s.name);
             }
@@ -320,10 +330,15 @@ mod data_files {
                     | ScriptCondition::ProspectPresent(id)
                     | ScriptCondition::PopularityAtLeast(id, _)
                     | ScriptCondition::StressAtLeast(id, _)
-                    | ScriptCondition::WeeksSinceSigned(id, _) => {
+                    | ScriptCondition::WeeksSinceSigned(id, _)
+                    | ScriptCondition::AwardWonBy(id)
+                    | ScriptCondition::RecognitionAtLeast(id, _) => {
                         assert!(artist_ids.contains(id), "{}", s.name)
                     }
-                    ScriptCondition::MinWeek(_) | ScriptCondition::Chance(_) => {}
+                    ScriptCondition::MinWeek(_)
+                    | ScriptCondition::Chance(_)
+                    | ScriptCondition::Bankrupt
+                    | ScriptCondition::AwardsAtLeast(_) => {}
                 }
             }
             if matches!(

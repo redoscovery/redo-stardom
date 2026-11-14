@@ -4,12 +4,14 @@ use crate::calendar::{self, Calendar, WEEKS_PER_YEAR};
 use crate::company::CompanyState;
 use crate::config::Settings;
 use crate::crisis::{self, CrisisDef};
-use crate::gig::{GigCategory, GigDef};
+use crate::gig::{GigCategory, GigDef, GigOutcome};
 use crate::job::JobDef;
+use crate::leisure::{self, PhotoShootDef, TripDef};
 use crate::location::{LocationDef, LocationId};
 use crate::narrative::{ScriptCondition, ScriptDef, ScriptEffect, ScriptId, ScriptTrigger};
 use crate::office::{self, OfficeUpgradeDef};
 use crate::outfit::OutfitDef;
+use crate::persona::{ImageTag, ImageTags};
 use crate::recruitment::{self, ArtistProspect};
 use crate::scheduling;
 use crate::training::TrainingDef;
@@ -41,8 +43,22 @@ pub enum GameCommand {
     AssignRest {
         artist_index: usize,
     },
+    AssignPhotoShoot {
+        artist_index: usize,
+        shoot: PhotoShootDef,
+    },
+    AssignTrip {
+        artist_index: usize,
+        trip: TripDef,
+    },
+    /// Pull out of an accepted gig: pay a penalty and lose some reputation.
+    CancelGig {
+        artist_index: usize,
+    },
     UpgradeOffice,
     DowngradeOffice,
+    /// The front ceremony in `pending_ceremonies` has been shown.
+    DismissCeremony,
     RespondToCrisis {
         crisis_index: usize,
         choice: usize,
@@ -78,6 +94,16 @@ pub enum GameCommand {
 
 /// Maximum WeekStart scripts queued per week.
 const MAX_WEEK_START_SCRIPTS: usize = 2;
+/// The agency's share of a gig fee.
+pub fn company_cut(pay: i64, commission_rate: f32) -> i64 {
+    (pay as f64 * commission_rate as f64).round() as i64
+}
+
+/// Penalty for pulling out of an accepted gig: 30% of its base pay.
+pub fn gig_cancel_penalty(gig: &GigDef) -> i64 {
+    gig.base_pay * 3 / 10
+}
+
 /// Maximum gigs per category on the gig board.
 const GIGS_PER_CATEGORY: usize = 2;
 
@@ -130,6 +156,24 @@ pub struct GameState {
     pub script_queue: Vec<ScriptId>,
     #[serde(default)]
     pub seen_scripts: Vec<ScriptId>,
+    /// (award, year) pairs already held, so each award runs once a year.
+    #[serde(default)]
+    pub ceremonies_held: Vec<(AwardId, u32)>,
+    /// Ceremonies waiting to be presented, oldest first.
+    #[serde(default)]
+    pub pending_ceremonies: Vec<Ceremony>,
+}
+
+/// Result of one award night, for the presentation layer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Ceremony {
+    pub award: String,
+    /// Nominated artists of ours with their scores, best first.
+    pub nominees: Vec<(String, i32)>,
+    pub rival: String,
+    pub rival_score: i32,
+    /// Our winning artist, if any (otherwise the rival won).
+    pub winner: Option<String>,
 }
 
 impl GameState {
@@ -159,6 +203,8 @@ impl GameState {
             gig_board: Vec::new(),
             script_queue: Vec::new(),
             seen_scripts: Vec::new(),
+            ceremonies_held: Vec::new(),
+            pending_ceremonies: Vec::new(),
         }
     }
 
@@ -167,11 +213,24 @@ impl GameState {
     }
 
     pub fn process_command(&mut self, command: GameCommand) {
-        if self.phase == GamePhase::GameOver {
+        // After game over only the ending dialogue may still run.
+        if self.phase == GamePhase::GameOver
+            && !matches!(
+                command,
+                GameCommand::ChooseDialogue { .. }
+                    | GameCommand::FinishScript { .. }
+                    | GameCommand::DismissCeremony
+            )
+        {
             return;
         }
         match command {
             GameCommand::AdvanceWeek => self.advance_week(),
+            GameCommand::DismissCeremony => {
+                if !self.pending_ceremonies.is_empty() {
+                    self.pending_ceremonies.remove(0);
+                }
+            }
             GameCommand::AssignTraining {
                 artist_index,
                 training,
@@ -209,6 +268,64 @@ impl GameState {
                     && artist.current_activity == Activity::Idle
                 {
                     scheduling::apply_rest(artist);
+                }
+            }
+            GameCommand::AssignPhotoShoot {
+                artist_index,
+                shoot,
+            } => {
+                let outfit_tags: Vec<ImageTag> = self
+                    .artists
+                    .get(artist_index)
+                    .and_then(|a| a.equipped_outfit)
+                    .and_then(|id| self.outfit_catalog.iter().find(|o| o.id == id))
+                    .map(|o| {
+                        o.image_modifiers
+                            .iter()
+                            .filter(|(_, d)| *d > 0)
+                            .map(|(t, _)| *t)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if let Some(artist) = self.artists.get_mut(artist_index)
+                    && !artist.is_locked()
+                    && artist.current_activity == Activity::Idle
+                    && artist.stats.recognition_tier() >= shoot.required_recognition_tier
+                {
+                    leisure::apply_photo_shoot(artist, &shoot, &outfit_tags);
+                    artist.current_activity = Activity::PhotoShoot;
+                    self.company.spend(Money(shoot.cost));
+                }
+            }
+            GameCommand::AssignTrip { artist_index, trip } => {
+                if let Some(artist) = self.artists.get_mut(artist_index)
+                    && !artist.is_locked()
+                    && artist.current_activity == Activity::Idle
+                {
+                    leisure::apply_trip(artist, &trip);
+                    artist.current_activity = Activity::Travel;
+                    self.company.spend(Money(trip.cost));
+                }
+            }
+            GameCommand::CancelGig { artist_index } => {
+                if let Some(pos) = self
+                    .pending_gigs
+                    .iter()
+                    .position(|(i, _)| *i == artist_index)
+                {
+                    let (_, gig) = self.pending_gigs.remove(pos);
+                    let penalty = gig_cancel_penalty(&gig);
+                    self.company.spend(Money(penalty));
+                    if let Some(artist) = self.artists.get_mut(artist_index) {
+                        artist.locked_weeks = 0;
+                        artist.current_activity = Activity::Idle;
+                        artist.stats.reputation = (artist.stats.reputation - 5).max(-100);
+                        let msg = format!(
+                            "[取消通告] {} 退出「{}」，違約金 ${}",
+                            artist.name, gig.name, penalty
+                        );
+                        self.log(msg);
+                    }
                 }
             }
             GameCommand::UpgradeOffice => {
@@ -447,6 +564,12 @@ impl GameState {
                     >= *n
             }),
             ScriptCondition::Seen(sid) => self.seen_scripts.contains(sid),
+            ScriptCondition::Bankrupt => self.company.is_bankrupt(),
+            ScriptCondition::AwardsAtLeast(n) => self.awards_won.len() >= *n as usize,
+            ScriptCondition::AwardWonBy(id) => self.awards_won.iter().any(|(a, _)| a == id),
+            ScriptCondition::RecognitionAtLeast(id, n) => {
+                artist(id).is_some_and(|a| a.stats.recognition >= *n)
+            }
             ScriptCondition::Chance(pct) => {
                 use rand::Rng;
                 rand::rng().random_range(0..100) < *pct
@@ -505,6 +628,72 @@ impl GameState {
         self.script_queue.extend(ids);
     }
 
+    /// Image tags with the equipped outfit applied (what gigs and awards see).
+    pub fn effective_image(&self, artist_index: usize) -> Option<ImageTags> {
+        let artist = self.artists.get(artist_index)?;
+        let outfit = artist
+            .equipped_outfit
+            .and_then(|id| self.outfit_catalog.iter().find(|o| o.id == id));
+        Some(match outfit {
+            Some(o) => o.apply_to_image(&artist.image),
+            None => artist.image,
+        })
+    }
+
+    /// Expected success ratio (score / par) before the random roll.
+    pub fn gig_ratio(&self, artist_index: usize, gig: &GigDef) -> f64 {
+        let (Some(artist), Some(image)) = (
+            self.artists.get(artist_index),
+            self.effective_image(artist_index),
+        ) else {
+            return 0.0;
+        };
+        let score = gig.calculate_success_score(
+            &artist.skills,
+            &image,
+            &artist.personality,
+            artist.stats.popularity,
+        ) as f64
+            + artist.base_attributes.charm as f64 * self.settings.gig_charm_weight;
+        let par = self.settings.gig_par[gig.required_recognition_tier as usize].max(1) as f64;
+        score / par * crate::gig::stress_factor(artist.stats.stress)
+    }
+
+    /// Queue the highest-priority eligible `Ending` script ahead of everything else,
+    /// followed by each signed artist's epilogue (not after bankruptcy).
+    pub fn queue_ending_script(&mut self) {
+        let best = self
+            .script_catalog
+            .iter()
+            .filter(|s| s.trigger == ScriptTrigger::Ending)
+            .filter(|s| s.conditions.iter().all(|c| self.condition_holds(c)))
+            .max_by_key(|s| s.priority)
+            .map(|s| s.id);
+        let Some(id) = best else { return };
+        self.script_queue.insert(0, id);
+        if self.phase == GamePhase::GameOver {
+            return;
+        }
+        // One epilogue per signed artist, in roster order, right after the ending.
+        let epilogues: Vec<ScriptId> = self
+            .artists
+            .iter()
+            .filter_map(|artist| {
+                self.script_catalog
+                    .iter()
+                    .filter(|s| {
+                        s.trigger == ScriptTrigger::Epilogue && s.subject == Some(artist.id)
+                    })
+                    .filter(|s| s.conditions.iter().all(|c| self.condition_holds(c)))
+                    .max_by_key(|s| s.priority)
+                    .map(|s| s.id)
+            })
+            .collect();
+        for (i, e) in epilogues.into_iter().enumerate() {
+            self.script_queue.insert(1 + i, e);
+        }
+    }
+
     /// Redraw the gig board: up to 2 random gigs per category from `gig_catalog`.
     /// Call at new game; `AdvanceWeek` calls it on odd weeks.
     pub fn refresh_gig_board(&mut self) {
@@ -545,15 +734,26 @@ impl GameState {
             pending.retain(|(idx, gig_def)| {
                 let is_complete = self.artists.get(*idx).is_some_and(|a| a.locked_weeks == 0);
                 if is_complete {
+                    use rand::Rng;
+                    let roll = rand::rng().random_range(0.9..1.1);
+                    let outcome = GigOutcome::from_ratio(self.gig_ratio(*idx, gig_def) * roll);
                     let artist = &mut self.artists[*idx];
-                    let pay = scheduling::complete_gig(artist, gig_def);
-                    self.company.earn(Money(pay));
-                    // Track completed gig category
-                    self.completed_gig_categories
-                        .push((artist.id, gig_def.category));
+                    let pay = scheduling::complete_gig(artist, gig_def, outcome);
+                    // The agency keeps its commission; the rest is the artist's.
+                    let cut = company_cut(pay, artist.commission_rate);
+                    self.company.earn(Money(cut));
+                    // Track completed gig category (failed gigs don't count)
+                    if outcome != GigOutcome::Failure {
+                        self.completed_gig_categories
+                            .push((artist.id, gig_def.category));
+                    }
                     self.log.push(format!(
-                        "[通告完成] {} 完成「{}」，收入 ${}",
-                        artist.name, gig_def.name, pay
+                        "[通告{}] {}「{}」，酬勞 ${}，公司抽成 ${}",
+                        outcome.label(),
+                        artist.name,
+                        gig_def.name,
+                        pay,
+                        cut
                     ));
                     false
                 } else {
@@ -587,7 +787,8 @@ impl GameState {
         }
 
         // Deduct weekly office upkeep
-        let upkeep = office::get_weekly_upkeep(self.company.office_tier, &self.office_upgrades);
+        let upkeep = office::get_weekly_upkeep(self.company.office_tier, &self.office_upgrades)
+            + Money(self.settings.base_weekly_upkeep);
         if upkeep.0 > 0 {
             self.company.spend(upkeep);
         }
@@ -633,50 +834,65 @@ impl GameState {
             }
         }
 
-        // Award ceremony check (by month)
+        // Award ceremonies: once a year, in the ceremony month. Our best
+        // nominee wins if they beat the AI front-runner.
         let month = self.calendar.approximate_month();
+        let year = self.calendar.year;
         let award_defs = self.award_defs.clone();
         for award in &award_defs {
-            if award.ceremony_month != month {
+            if award.ceremony_month != month || self.ceremonies_held.contains(&(award.id, year)) {
                 continue;
             }
-            for i in 0..self.artists.len() {
-                let artist = &self.artists[i];
-                let categories: Vec<_> = self
-                    .completed_gig_categories
-                    .iter()
-                    .filter(|(aid, _)| *aid == artist.id)
-                    .map(|(_, cat)| *cat)
-                    .collect();
-                if !award.is_nominated(&categories) {
-                    continue;
-                }
-                let score = award.calculate_score(&artist.skills, &artist.image);
-                if award.is_winner(score) {
-                    if !self
-                        .awards_won
+            self.ceremonies_held.push((award.id, year));
+            let mut nominees: Vec<(usize, i32)> = (0..self.artists.len())
+                .filter(|&i| {
+                    let id = self.artists[i].id;
+                    let categories: Vec<_> = self
+                        .completed_gig_categories
                         .iter()
-                        .any(|(aid, awid)| *aid == artist.id && *awid == award.id)
-                    {
-                        self.awards_won.push((artist.id, award.id));
-                        self.artists[i]
-                            .stats
-                            .add_recognition(award.recognition_boost);
-                        self.artists[i].stats.reputation = (self.artists[i].stats.reputation
-                            + award.reputation_boost)
-                            .clamp(-100, 100);
-                        self.log(format!(
-                            "[獎項] {} 獲得了「{}」！(分數：{} > {})",
-                            self.artists[i].name, award.name, score, award.ai_competitor_score
-                        ));
-                    }
-                } else {
-                    self.log(format!(
-                        "[獎項] {} 未能獲得「{}」(分數：{} < {})",
-                        self.artists[i].name, award.name, score, award.ai_competitor_score
-                    ));
-                }
+                        .filter(|(aid, _)| *aid == id)
+                        .map(|(_, cat)| *cat)
+                        .collect();
+                    award.is_nominated(&categories)
+                })
+                .map(|i| {
+                    let image = self.effective_image(i).unwrap_or(self.artists[i].image);
+                    (i, award.calculate_score(&self.artists[i].skills, &image))
+                })
+                .collect();
+            if nominees.is_empty() {
+                continue;
             }
+            nominees.sort_by_key(|&(_, score)| std::cmp::Reverse(score));
+            let (best, best_score) = nominees[0];
+            let winner = award.is_winner(best_score).then_some(best);
+            if let Some(i) = winner {
+                self.awards_won.push((self.artists[i].id, award.id));
+                self.artists[i]
+                    .stats
+                    .add_recognition(award.recognition_boost);
+                self.artists[i].stats.reputation =
+                    (self.artists[i].stats.reputation + award.reputation_boost).clamp(-100, 100);
+                self.log(format!(
+                    "[獎項] {} 獲得了「{}」！(分數：{} > {})",
+                    self.artists[i].name, award.name, best_score, award.ai_competitor_score
+                ));
+            } else {
+                self.log(format!(
+                    "[獎項] 「{}」由{}獲得 (我方最高：{} < {})",
+                    award.name, award.rival_name, best_score, award.ai_competitor_score
+                ));
+            }
+            self.pending_ceremonies.push(Ceremony {
+                award: award.name.clone(),
+                nominees: nominees
+                    .iter()
+                    .map(|&(i, score)| (self.artists[i].name.clone(), score))
+                    .collect(),
+                rival: award.rival_name.clone(),
+                rival_score: award.ai_competitor_score,
+                winner: winner.map(|i| self.artists[i].name.clone()),
+            });
         }
 
         // Bankruptcy — pending gigs count as pending income
@@ -686,9 +902,11 @@ impl GameState {
         if self.company.is_bankrupt() {
             self.log("遊戲結束：公司破產！".to_string());
             self.phase = GamePhase::GameOver;
+            self.queue_ending_script();
         } else if self.phase == GamePhase::MainGame && self.calendar.is_goal_period_over() {
             self.log("目標期間結束，進入後期階段。".to_string());
             self.phase = GamePhase::PostEnding;
+            self.queue_ending_script();
         }
 
         if self.phase != GamePhase::GameOver {
@@ -716,8 +934,12 @@ mod tests {
     use crate::training::{PrimaryAttribute, SkillTarget, TrainingDef, TrainingTier};
     use crate::types::{ArtistId, AwardId, CrisisId, GigId, JobId, TrainingId};
 
+    /// Default settings without the base rent, so balances only move by what a test does.
     fn default_game() -> GameState {
-        GameState::new(Settings::default())
+        GameState::new(Settings {
+            base_weekly_upkeep: 0,
+            ..Settings::default()
+        })
     }
 
     fn make_artist_with_popularity(pop: i32) -> Artist {
@@ -872,6 +1094,10 @@ mod tests {
     fn assign_gig_locks_and_completes() {
         let mut game = default_game();
         game.artists.push(make_artist_with_popularity(50));
+        // Tune par so the ratio sits at 1.1: a plain Success even after the ±10% roll.
+        let tier = sample_gig().required_recognition_tier as usize;
+        let ratio = game.gig_ratio(0, &sample_gig());
+        game.settings.gig_par[tier] = (game.settings.gig_par[tier] as f64 * ratio / 1.1) as i32;
         game.process_command(GameCommand::AssignGig {
             artist_index: 0,
             gig: sample_gig(),
@@ -887,8 +1113,9 @@ mod tests {
         game.process_command(GameCommand::AdvanceWeek);
         assert_eq!(game.artists[0].locked_weeks, 0);
         assert_eq!(game.artists[0].skills.vocal, 30);
-        // Pay: base 50000, popularity was 48 at completion → modifier 1.0+(48-50)/200=0.99 → 49500
-        assert_eq!(game.company.balance, Money(1_000_000 + 49_500));
+        // Pay: base 50000, popularity was 48 at completion → modifier 1.0+(48-50)/200=0.99 → 49500;
+        // the agency keeps its 30% commission.
+        assert_eq!(game.company.balance, Money(1_000_000 + 14_850));
     }
 
     #[test]
@@ -969,6 +1196,14 @@ mod tests {
         game.process_command(GameCommand::DowngradeOffice);
         assert_eq!(game.company.office_tier, OfficeTier::Starter);
         assert_eq!(game.company.balance, Money(700_000));
+    }
+
+    #[test]
+    fn base_rent_is_paid_every_week() {
+        let mut game = GameState::new(Settings::default());
+        let rent = game.settings.base_weekly_upkeep;
+        game.process_command(GameCommand::AdvanceWeek);
+        assert_eq!(game.company.balance, Money(1_000_000 - rent));
     }
 
     #[test]
@@ -1180,6 +1415,7 @@ mod tests {
             ai_competitor_score: 100,
             recognition_boost: 500,
             reputation_boost: 5,
+            rival_name: String::new(),
         });
 
         // Week 1 is month 1 — advance one week to trigger ceremony check
@@ -1189,6 +1425,46 @@ mod tests {
         assert_eq!(game.awards_won[0], (ArtistId(1), AwardId(1)));
         // Recognition should have increased by 500
         assert!(game.artists[0].stats.recognition >= 500);
+        assert_eq!(game.pending_ceremonies.len(), 1);
+        assert_eq!(game.pending_ceremonies[0].winner.as_deref(), Some("Test"));
+
+        // Still month 1 next week: the ceremony is not held again this year.
+        game.process_command(GameCommand::AdvanceWeek);
+        assert_eq!(game.awards_won.len(), 1);
+        game.process_command(GameCommand::DismissCeremony);
+        assert!(game.pending_ceremonies.is_empty());
+    }
+
+    #[test]
+    fn ceremony_has_one_winner_and_can_be_lost() {
+        let mut game = default_game();
+        for (id, poise) in [(1, 900), (2, 1500)] {
+            let mut a = make_artist_with_popularity(50);
+            a.id = ArtistId(id);
+            a.name = format!("A{id}");
+            a.skills.poise = poise;
+            game.artists.push(a);
+        }
+        let award = |id, rival| AwardDef {
+            id: AwardId(id),
+            name: format!("Award {id}"),
+            ceremony_month: 1,
+            nomination_month: 1,
+            scoring_skills: vec![(SkillTarget::Poise, 1.0)],
+            scoring_image_tags: vec![],
+            requires_gig_category: None,
+            ai_competitor_score: rival,
+            recognition_boost: 100,
+            reputation_boost: 1,
+            rival_name: "Rival".to_string(),
+        };
+        game.award_defs = vec![award(1, 1000), award(2, 2000)];
+        game.process_command(GameCommand::AdvanceWeek);
+        assert_eq!(game.awards_won, vec![(ArtistId(2), AwardId(1))]);
+        let c = &game.pending_ceremonies;
+        assert_eq!(c.len(), 2);
+        assert_eq!(c[0].nominees[0].0, "A2");
+        assert_eq!(c[1].winner, None);
     }
 
     #[test]
@@ -1314,6 +1590,214 @@ mod tests {
             host: Some("王製作".to_string()),
             greeting: "...".to_string(),
         }
+    }
+
+    #[test]
+    fn bankruptcy_queues_bankrupt_ending_first() {
+        let settings = Settings {
+            starting_balance: -1,
+            ..Settings::default()
+        };
+        let mut game = GameState::new(settings);
+        let mut good = script(501, ScriptTrigger::Ending, vec![]);
+        good.priority = 0;
+        let mut bad = script(502, ScriptTrigger::Ending, vec![ScriptCondition::Bankrupt]);
+        bad.priority = 100;
+        game.script_catalog = vec![good, bad];
+        for _ in 0..4 {
+            game.process_command(GameCommand::AdvanceWeek);
+        }
+        assert_eq!(game.phase, GamePhase::GameOver);
+        assert_eq!(game.script_queue, vec![ScriptId(502)]);
+        game.process_command(GameCommand::FinishScript {
+            script_id: ScriptId(502),
+        });
+        assert!(game.script_queue.is_empty());
+    }
+
+    #[test]
+    fn goal_end_picks_ending_by_awards() {
+        let mut game = default_game();
+        let mut plain = script(501, ScriptTrigger::Ending, vec![]);
+        plain.priority = 0;
+        let mut star = script(
+            503,
+            ScriptTrigger::Ending,
+            vec![ScriptCondition::AwardsAtLeast(1)],
+        );
+        star.priority = 50;
+        let bankrupt = {
+            let mut s = script(502, ScriptTrigger::Ending, vec![ScriptCondition::Bankrupt]);
+            s.priority = 100;
+            s
+        };
+        game.script_catalog = vec![plain, star, bankrupt];
+        game.calendar.total_weeks_elapsed = game.calendar.goal_years * WEEKS_PER_YEAR - 1;
+        game.process_command(GameCommand::AdvanceWeek);
+        assert_eq!(game.phase, GamePhase::PostEnding);
+        assert_eq!(game.script_queue.first(), Some(&ScriptId(501)));
+
+        game.script_queue.clear();
+        game.awards_won.push((ArtistId(1), AwardId(1)));
+        game.queue_ending_script();
+        assert_eq!(game.script_queue.first(), Some(&ScriptId(503)));
+    }
+
+    #[test]
+    fn gig_outcome_thresholds() {
+        assert_eq!(GigOutcome::from_ratio(1.5), GigOutcome::Great);
+        assert_eq!(GigOutcome::from_ratio(1.0), GigOutcome::Success);
+        assert_eq!(GigOutcome::from_ratio(0.6), GigOutcome::Mediocre);
+        assert_eq!(GigOutcome::from_ratio(0.2), GigOutcome::Failure);
+    }
+
+    #[test]
+    fn outfit_raises_gig_ratio_through_image() {
+        let mut game = default_game();
+        game.artists.push(make_artist_with_popularity(50));
+        let mut gig = sample_gig();
+        gig.ideal_image_tags = vec![(ImageTag::Cool, 40)];
+        gig.conflicting_image_tags = vec![];
+        for (target, _) in &gig.skill_weights {
+            game.artists[0].skills.apply_gain(*target, 500);
+        }
+        let before = game.gig_ratio(0, &gig);
+        game.outfit_catalog.push(OutfitDef {
+            id: OutfitId(9),
+            name: "leather".to_string(),
+            cost: Money(0),
+            image_modifiers: vec![(ImageTag::Cool, 100)],
+            trait_modifiers: vec![],
+        });
+        game.owned_outfits.push(OutfitId(9));
+        game.process_command(GameCommand::EquipOutfit {
+            artist_index: 0,
+            outfit_id: OutfitId(9),
+        });
+        assert!(game.gig_ratio(0, &gig) > before);
+    }
+
+    #[test]
+    fn high_stress_lowers_gig_ratio() {
+        let mut game = default_game();
+        game.artists.push(make_artist_with_popularity(50));
+        let calm = game.gig_ratio(0, &sample_gig());
+        game.artists[0].stats.stress = 90;
+        assert!(game.gig_ratio(0, &sample_gig()) < calm);
+    }
+
+    #[test]
+    fn cancel_gig_frees_artist_with_penalty() {
+        let mut game = default_game();
+        game.artists.push(make_artist_with_popularity(50));
+        game.process_command(GameCommand::AssignGig {
+            artist_index: 0,
+            gig: sample_gig(),
+        });
+        let rep = game.artists[0].stats.reputation;
+        game.process_command(GameCommand::CancelGig { artist_index: 0 });
+        assert!(game.pending_gigs.is_empty());
+        assert!(!game.artists[0].is_locked());
+        assert_eq!(game.artists[0].current_activity, Activity::Idle);
+        assert_eq!(game.artists[0].stats.reputation, rep - 5);
+        assert_eq!(
+            game.company.balance,
+            Money(1_000_000 - gig_cancel_penalty(&sample_gig()))
+        );
+    }
+
+    #[test]
+    fn photo_shoot_grows_outfit_tags_and_popularity() {
+        use crate::leisure::PhotoShootDef;
+        use crate::stats::RecognitionTier;
+        use crate::types::PhotoShootId;
+        let mut game = default_game();
+        game.artists.push(make_artist_with_popularity(20));
+        game.outfit_catalog.push(OutfitDef {
+            id: OutfitId(9),
+            name: "leather".to_string(),
+            cost: Money(0),
+            image_modifiers: vec![(ImageTag::Cool, 20), (ImageTag::Pure, -10)],
+            trait_modifiers: vec![],
+        });
+        game.owned_outfits.push(OutfitId(9));
+        game.process_command(GameCommand::EquipOutfit {
+            artist_index: 0,
+            outfit_id: OutfitId(9),
+        });
+        let cool = game.artists[0].image.cool;
+        let pure = game.artists[0].image.pure;
+        game.process_command(GameCommand::AssignPhotoShoot {
+            artist_index: 0,
+            shoot: PhotoShootDef {
+                id: PhotoShootId(1),
+                name: "shoot".to_string(),
+                cost: 20_000,
+                required_recognition_tier: RecognitionTier::Unknown,
+                popularity: 5,
+                recognition: 15,
+                stress: 6,
+                image_changes: vec![],
+                outfit_image_gain: 2,
+            },
+        });
+        assert_eq!(game.artists[0].stats.popularity, 25);
+        assert_eq!(game.artists[0].image.cool, cool + 2);
+        assert_eq!(game.artists[0].image.pure, pure);
+        assert_eq!(game.artists[0].current_activity, Activity::PhotoShoot);
+        assert_eq!(game.company.balance, Money(1_000_000 - 20_000));
+    }
+
+    #[test]
+    fn trip_relieves_stress() {
+        use crate::leisure::TripDef;
+        use crate::types::TripId;
+        let mut game = default_game();
+        game.artists.push(make_artist_with_popularity(20));
+        game.artists[0].stats.stress = 70;
+        game.process_command(GameCommand::AssignTrip {
+            artist_index: 0,
+            trip: TripDef {
+                id: TripId(1),
+                name: "onsen".to_string(),
+                cost: 15_000,
+                stress_relief: 35,
+                confidence: 2,
+                image_changes: vec![],
+                skill_gains: vec![],
+            },
+        });
+        assert_eq!(game.artists[0].stats.stress, 35);
+        assert_eq!(game.artists[0].current_activity, Activity::Travel);
+    }
+
+    #[test]
+    fn goal_ending_queues_one_epilogue_per_artist() {
+        let mut game = default_game();
+        game.artists.push(make_artist_with_popularity(10));
+        let mut b = make_artist_with_popularity(10);
+        b.id = ArtistId(2);
+        game.artists.push(b);
+        let ending = script(501, ScriptTrigger::Ending, vec![]);
+        let mut plain1 = script(601, ScriptTrigger::Epilogue, vec![]);
+        plain1.subject = Some(ArtistId(1));
+        let mut star1 = script(
+            602,
+            ScriptTrigger::Epilogue,
+            vec![ScriptCondition::AwardWonBy(ArtistId(1))],
+        );
+        star1.subject = Some(ArtistId(1));
+        star1.priority = 20;
+        let mut plain2 = script(603, ScriptTrigger::Epilogue, vec![]);
+        plain2.subject = Some(ArtistId(2));
+        game.script_catalog = vec![ending, plain1, star1, plain2];
+        game.awards_won.push((ArtistId(1), AwardId(1)));
+        game.phase = GamePhase::PostEnding;
+        game.queue_ending_script();
+        assert_eq!(
+            game.script_queue,
+            vec![ScriptId(501), ScriptId(602), ScriptId(603)]
+        );
     }
 
     fn script(id: u32, trigger: ScriptTrigger, conditions: Vec<ScriptCondition>) -> ScriptDef {

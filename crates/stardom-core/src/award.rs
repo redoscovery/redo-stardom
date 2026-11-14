@@ -18,10 +18,16 @@ pub struct AwardDef {
     pub ai_competitor_score: i32,
     pub recognition_boost: i64,
     pub reputation_boost: i32,
+    /// Name of the AI front-runner shown at the ceremony.
+    #[serde(default)]
+    pub rival_name: String,
 }
 
+/// Image tags (0..=100) are scaled by this so they count, but skills decide awards.
+pub const AWARD_IMAGE_SCALE: f64 = 30.0;
+
 impl AwardDef {
-    /// Skills contribute directly, image tags are scaled ×100 to match skill range.
+    /// Skills contribute directly, image tags are scaled by `AWARD_IMAGE_SCALE`.
     pub fn calculate_score(&self, skills: &ProfessionalSkills, image: &ImageTags) -> i32 {
         let skill_score: f64 = self
             .scoring_skills
@@ -31,7 +37,7 @@ impl AwardDef {
         let image_score: f64 = self
             .scoring_image_tags
             .iter()
-            .map(|(t, w)| t.value_from(image) as f64 * w * 100.0)
+            .map(|(t, w)| t.value_from(image) as f64 * w * AWARD_IMAGE_SCALE)
             .sum();
         (skill_score + image_score) as i32
     }
@@ -72,15 +78,16 @@ mod tests {
             ai_competitor_score,
             recognition_boost: 500,
             reputation_boost: 5,
+            rival_name: String::new(),
         }
     }
 
     #[test]
     fn award_score_calculation() {
         // poise=4000 weight 1.0 → 4000
-        // sexy=60 weight 0.5 × 100 → 3000
-        // cool=40 weight 0.3 × 100 → 1200
-        // total = 4000 + 3000 + 1200 = 8200
+        // sexy=60 weight 0.5 × 30 → 900
+        // cool=40 weight 0.3 × 30 → 360
+        // total = 4000 + 900 + 360 = 5260
         let award = make_award(Some(GigCategory::Modeling), 3000);
         let skills = ProfessionalSkills {
             poise: 4000,
@@ -92,7 +99,7 @@ mod tests {
             ..Default::default()
         };
         let score = award.calculate_score(&skills, &image);
-        assert_eq!(score, 8200);
+        assert_eq!(score, 5260);
     }
 
     #[test]

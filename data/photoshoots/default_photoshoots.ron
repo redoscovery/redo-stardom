@@ -1,0 +1,37 @@
+// Photo shoots: public exposure that builds popularity and image.
+// Tags raised by the equipped outfit grow by `outfit_image_gain` for good.
+[
+    PhotoShootDef(
+        id: PhotoShootId(1),
+        name: "雜誌內頁寫真",
+        cost: 20000,
+        required_recognition_tier: Unknown,
+        popularity: 5,
+        recognition: 15,
+        stress: 6,
+        image_changes: [],
+        outfit_image_gain: 2,
+    ),
+    PhotoShootDef(
+        id: PhotoShootId(2),
+        name: "封面主打寫真",
+        cost: 60000,
+        required_recognition_tier: Newcomer,
+        popularity: 9,
+        recognition: 45,
+        stress: 8,
+        image_changes: [(Cool, 2)],
+        outfit_image_gain: 3,
+    ),
+    PhotoShootDef(
+        id: PhotoShootId(3),
+        name: "個人寫真集",
+        cost: 150000,
+        required_recognition_tier: Rising,
+        popularity: 14,
+        recognition: 120,
+        stress: 12,
+        image_changes: [(Sexy, 3), (Mysterious, 2)],
+        outfit_image_gain: 5,
+    ),
+]

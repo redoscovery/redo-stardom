@@ -88,6 +88,40 @@ mod tests {
     }
 
     #[test]
+    fn roundtrip_mid_visit_with_scripts() {
+        use crate::narrative::{ScriptDef, ScriptId, ScriptTrigger};
+        use crate::types::{GigId, LocationId};
+        let mut game = GameState::new(Settings::default());
+        game.calendar.day = 3;
+        game.current_visit = Some(LocationId(5));
+        game.gig_board = vec![GigId(1), GigId(4)];
+        game.script_catalog = vec![ScriptDef {
+            id: ScriptId(201),
+            name: "s".to_string(),
+            trigger: ScriptTrigger::Visit(LocationId(5)),
+            nodes: vec![],
+            conditions: vec![],
+            subject: None,
+            repeatable: false,
+            priority: 0,
+        }];
+        game.script_queue = vec![ScriptId(201)];
+        game.seen_scripts = vec![ScriptId(400)];
+
+        let loaded: GameState =
+            load_from_string(&save_to_string(&game).expect("serialize")).expect("deserialize");
+        assert_eq!(loaded.calendar.day, 3);
+        assert_eq!(loaded.current_visit, Some(LocationId(5)));
+        assert_eq!(loaded.gig_board, game.gig_board);
+        assert_eq!(loaded.script_queue, vec![ScriptId(201)]);
+        assert_eq!(loaded.seen_scripts, vec![ScriptId(400)]);
+        assert_eq!(
+            loaded.script_catalog[0].trigger,
+            ScriptTrigger::Visit(LocationId(5))
+        );
+    }
+
+    #[test]
     fn save_to_file_and_load() {
         let mut game = GameState::new(Settings::default());
         game.artists.push(make_artist(2, "Nova"));
