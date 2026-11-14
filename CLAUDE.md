@@ -55,8 +55,10 @@ REDÓ Stardom 是一款明星經紀模擬遊戲，靈感來自經典 DOS 遊戲�
 
 InGame 的 egui 系統用 `.chain()` 串接，各自在不是自己場景時 early return：
 ```
-office_ui → city_map_ui → avg_ui → ending_ui → ceremony_ui → events_ui → renewal_ui → week_show_ui → week_report_ui
+office_ui → city_map_ui → avg_ui → ending_ui → ceremony_ui → events_ui → renewal_ui → week_show_ui → week_report_ui → transition_ui
 ```
+
+`transition_ui`（`ui/transition.rs`）在 `CurrentScene` 改變時從黑幕分 4 階淡入（0.32 秒），畫在 Foreground 圖層蓋過所有視窗。
 
 - 字型在 `Update` schedule 第一幀載入（不是 Startup，因 egui context 尚未就緒）
 - UI 系統放在 `EguiPrimaryContextPass` schedule（不是 `Update`）
