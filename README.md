@@ -23,9 +23,13 @@
 
 需要 Rust 1.94 以上。字型檔不在版控內，第一次編譯前請照 [`assets/fonts/README.md`](assets/fonts/README.md) 放好。
 
+在 Finder 雙擊 `play.command`，或在終端機：
+
 ```bash
-cargo run -p redo-stardom   # 在 repo 根目錄執行
+cargo run --release -p redo-stardom   # 在 repo 根目錄執行
 ```
+
+遊戲從啟動時所在的資料夾讀 `data/`、`assets/`、`config/`、`saves/`，所以一定要在 repo 根目錄啟動（`play.command` 會自己切過去）。第一次編譯要幾分鐘，之後幾秒就能開。
 
 - 滑鼠點選操作；Enter 或空白鍵跳過動畫、關閉結算
 - 小遊戲用方向鍵與空白鍵
