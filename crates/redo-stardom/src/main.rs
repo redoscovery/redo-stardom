@@ -5,6 +5,7 @@ use bevy_egui::{EguiContexts, EguiPlugin};
 mod data_loading;
 mod dev_capture;
 mod game_bridge;
+mod glyphs;
 mod prefs;
 mod scene;
 mod states;
