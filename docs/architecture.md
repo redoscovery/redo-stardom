@@ -2,6 +2,8 @@
 
 ## System Architecture
 
+Three crates: `stardom-core` (rules, data, validation), `redo-stardom` (the game) and `stardom-editor` (an eframe tool that edits `data/` through the core types and runs `stardom_core::validate`).
+
 ```
 ┌─────────────────────────────────────────────────────────┐
 │  Presentation Layer (crates/redo-stardom)                │
@@ -23,13 +25,15 @@
 │  │ city_map   → location hotspots, day banner     │    │
 │  │ avg        → dialogue box, location menu       │    │
 │  │ panels     → artist / gig / shop / recruit     │    │
+│  │ profile    → artist dossier (kraft folder)     │    │
 │  │ advance    → execute_week()                    │    │
-│  │ events     → Crisis Modal      │               │    │
+│  │ events     → Crisis + contract renewal Modals  │    │
+│  │ week_show  → day-by-day "this week" show       │    │
 │  │ week_report → Report Modal     │               │    │
 │  │ week_plan  → WeekPlan Resource │               │    │
 │  │ display    → Chinese text helpers              │    │
-│  │ theme      → palette, egui style, frames       │    │
-│  │ widgets    → icons, meters, radar, portraits   │    │
+│  │ theme      → palette, text roles, style, frames│    │
+│  │ widgets    → icons, meters, portraits, photos  │    │
 │  └────────────────────────────────────────────────┘    │
 │                         │                               │
 │                    GameCommand                          │
@@ -90,11 +94,11 @@
 ## Attribute System (5 Layers)
 
 ```
-┌─ Base Attributes (4) ─── Innate talent, diamond radar
+┌─ Base Attributes (4) ─── Innate talent, 10-cell typed bars on the dossier
 │   Stamina / Intellect / Empathy / Charm
 │   Range: 1-100, slow growth, affects training efficiency
 │
-├─ Professional Skills (6) ─── Growth focus, hexagonal radar
+├─ Professional Skills (6) ─── Growth focus, value + letter grade (E–S) on the dossier
 │   Vocal / Acting / Dance / Poise / Eloquence / Creativity
 │   Range: 0-10,000, grows through training/jobs/gigs
 │

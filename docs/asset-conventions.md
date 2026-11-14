@@ -54,6 +54,13 @@ sprites/backgrounds/office-starter.png
 sprites/backgrounds/office-luxury.png
 sprites/backgrounds/ceremony-stage.png
 
+# Event pictures (CG) — 320×240, shown at 2×; no clear faces (the cast artist varies)
+sprites/events/event-typhoon.png
+
+# Weekly activity scenes — 320×240, no people; shown cropped behind the artist's bust
+# in the "this week" show (slugs listed in ui/week_show.rs SCENES)
+sprites/events/act-vocal.png
+
 # UI
 sprites/ui/btn-normal.png
 sprites/ui/btn-hover.png

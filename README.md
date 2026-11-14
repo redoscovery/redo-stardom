@@ -24,6 +24,7 @@
 
 ```bash
 cargo run -p redo-stardom   # 在 repo 根目錄執行
+cargo run -p stardom-editor # 遊戲資料編輯器（藝人、通告、劇本等 data/ 下的檔案）
 ```
 
 設計文件請參閱 [`docs/superpowers/specs/`](docs/superpowers/specs/)，畫面演進見 [`docs/screenshots/`](docs/screenshots/)。

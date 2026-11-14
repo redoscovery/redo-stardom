@@ -15,6 +15,7 @@ REDÓ Stardom 是一款明星經紀模擬遊戲，靈感來自經典 DOS 遊戲�
 
 - `crates/stardom-core/` — 純 Rust library，零 Bevy 依賴。所有遊戲邏輯、數值模型、資料載入。可獨立 `cargo test`。
 - `crates/redo-stardom/` — Bevy 0.18 app，負責 UI 渲染、輸入處理。依賴 stardom-core。
+- `crates/stardom-editor/` — 獨立的資料編輯器（eframe 0.33，和 bevy_egui 同一版 egui）。用 core 型別讀 `data/` 的 RON，轉成 JSON 樹做表單編輯，存檔前轉回型別檢查、保留檔頭註解，存完跑 `validate::validate`。第一次存某個檔會依 RON pretty 格式整份重排（內容不變，`convert.rs` 的往返測試保證）
 
 **Game Core 的 API 邊界：**
 - Presentation 層透過 `GameCommand` enum 驅動所有遊戲邏輯
@@ -47,21 +48,25 @@ REDÓ Stardom 是一款明星經紀模擬遊戲，靈感來自經典 DOS 遊戲�
 - `CurrentScene` resource 決定目前是 `Office` / `Map` / `Location(id)`；`sync_scene` 在場景或辦公室等級變更時重建 sprite
 - 熱區、座位、白板、獎盃等座標放在 `assets/scenes/{office,map,characters}.ron`（畫布像素，左上原點），不寫死在程式碼；點擊判定由 egui 系統自己做，不用 bevy_picking
 - 角色顯示名稱 → 素材 slug 的對照在 `assets/scenes/characters.ron`；劇本的 speaker 名稱要在這裡才會出立繪
+- 事件劇本 `any_artist: true` 會在觸發時挑一位符合條件的藝人當主角，文字裡的 `{name}` 由 `GameState::script_text` 代入；事件圖 `cg` 在 `assets/sprites/events/`，由 `ui::register_event_cgs` 註冊成 egui 貼圖，AVG 播放時取代立繪（設計見 spec「事件」一節）
 - `AssetPlugin.file_path` 設為 `<cwd>/assets`，和 `data/` 一樣必須在 repo 根目錄執行
 
 ### UI (bevy_egui)
 
 InGame 的 egui 系統用 `.chain()` 串接，各自在不是自己場景時 early return：
 ```
-office_ui → city_map_ui → avg_ui → ending_ui → ceremony_ui → events_ui → week_report_ui
+office_ui → city_map_ui → avg_ui → ending_ui → ceremony_ui → events_ui → renewal_ui → week_show_ui → week_report_ui
 ```
 
 - 字型在 `Update` schedule 第一幀載入（不是 Startup，因 egui context 尚未就緒）
 - UI 系統放在 `EguiPrimaryContextPass` schedule（不是 `Update`）
 - `run_if` 條件放在系統函式內部（early return），不用 `.run_if()`，因為與 `.chain()` 衝突
 - egui ctx 取得用 `let Ok(ctx) = contexts.ctx_mut() else { return; };`
-- 視覺風格（PC-98 色盤、雙線框、像素圖示）集中在 `ui/theme.rs`（色盤常數、`apply_style`、`boxed`/`titled` 框）與 `ui/widgets.rs`（像素圖示、量表、雷達圖、程序化頭像、`tile`/`game_button`、夜景背景、`card_grid`）；新畫面沿用這兩個模組，不要直接用 egui 預設按鈕
-- 字級只用 12 / 18 / 24 / 48（`theme::FONT_*`），維持 12px 點陣字的整數倍縮放
+- 視覺風格（PC-98 色盤、雙線框、像素圖示）集中在 `ui/theme.rs`（色盤常數、`apply_style`、`boxed`/`titled` 框）與 `ui/widgets.rs`（像素圖示、量表、程序化頭像與照片、`tile`/`game_button`、夜景背景、`card_grid`）；新畫面沿用這兩個模組，不要直接用 egui 預設按鈕
+- 字級只用 12 / 18 / 24 / 48（`theme::FONT_*`），維持 12px 點陣字的整數倍縮放；每種字級對應一個角色（48 標題卡、24 視窗標題、18 卡片標題／名字／對話、其餘含數字一律 12）
+- 文字顏色照 `theme.rs`「Text colours」的角色用（`TEXT_HI`／`TEXT`／`TEXT_DIM`／`TEXT_FAINT`／`GOLD`／`UP`／`DOWN`，紙面用 `PAPER_*`，增減用 `theme::delta_color`）；ROSE、MINT、SKY 等強調色只給圖示、按鈕、特效，不當文字色。小標籤 `widgets::chip` 依意義用 `CHIP_INFO`／`CHIP_REQ`／`CHIP_GOOD`／`CHIP_BAD`
+- 數值一律用量條呈現，不用文字或字元格（資料表的 `paper_bar`、技能依 E–S 等級分段）
+- 藝人資料卡上半是擬物的檔案夾（`ui/profile.rs`：牛皮紙夾、迴紋針夾的照片、公司印章、藍筆手寫欄位、打字機評估表與紅筆圈的技能評等 E–S），下半是本週行程與服裝；顏色用該檔自己的紙張與墨水色，不用 PC-98 色盤
 - `widgets::portrait` 有立繪就裁頭肩部位顯示（`ui::register_portraits` 載入後註冊成 egui 貼圖），沒有立繪的角色才用程序化頭像
 - AVG 對話（`ui/avg.rs`）播 `GameState.script_queue` 的第一則劇本；佇列空了才顯示地點選單（接通告／服裝／邀請／離開）。有劇本、週結算或危機時，辦公室與地圖的點擊都會被擋住
 - 週結算與危機事件用 `egui::Modal`；頒獎典禮（`ui/ceremony.rs`）等週結算關閉後才顯示，危機再等典禮結束
@@ -72,11 +77,14 @@ office_ui → city_map_ui → avg_ui → ending_ui → ceremony_ui → events_ui
 遊戲迴圈的流程（每週）：
 1. 玩家點窗外的藝人安排活動（寫入 `WeekPlan`，不立即生效）；拿車鑰匙出門到地圖，經紀人每週有 7 天（`Calendar.day`），每去一個地點用掉一天（接通告、買衣服、遇到候選人與劇情都在地點發生）
 2. 全部安排完後點桌曆推進一週
-3. `execute_week()`: 快照狀態 → 逐一發送 GameCommand → AdvanceWeek → 比對前後差異 → 產生 WeekReport
-4. 顯示結算報表（卡片逐張出現），按「確定」或 Enter／空白鍵關閉；動畫未播完時按鍵會先跳過動畫
-5. 下一週開始：天數重設、奇數週重抽通告看板（`gig_board`）、排入 WeekStart 劇本
+3. `execute_week()`: 快照狀態 → 逐一發送 GameCommand → AdvanceWeek → 比對前後差異 → 產生 WeekReport。訓練與打工在核心逐日判定（`daily.rs`：每天大成功 ×1.5／成功／失敗 ×0 且壓力 +2，失敗率看壓力與體能、大成功率看自信；`Settings.daily_rolls = false` 時每天都是成功），每位藝人的七天記在 `GameState.last_week`
+4. 先播「本週行程」（`ui/week_show.rs`）：每位藝人一格小舞台（活動場景圖 `assets/sprites/events/act-*.png` + 頭像 + 程式特效），星期一到日逐日蓋章、跳數字，Enter 跳過、再按一次換下一位或進結算。預設一位播完換下一位，秘書視窗可切成一次全部（存在 `config/preferences.toml`，`prefs.rs`；這是畫面偏好，不進核心 `Settings` 也不進存檔）
+5. 顯示結算報表（卡片逐張出現），按「確定」或 Enter／空白鍵關閉；動畫未播完時按鍵會先跳過動畫
+6. 下一週開始：天數重設、奇數週重抽通告看板（`gig_board`：每類最多 3 則，只抽旗下最高知名度等級 +1 級以內的通告）、排入 WeekStart 劇本
 
 破產或三年期滿時排入一則 `Ending` 劇本；期滿時後面再接每位藝人的 `Epilogue` 尾聲，全部播完由 `ui/ending.rs` 顯示結局標題卡。年度大獎每個獎每年一次、只有一位得主，結果放在 `GameState.pending_ceremonies` 給典禮畫面播。存檔三格 `saves/slot{1,2,3}.ron`（秘書視窗存、主選單「繼續遊戲」選格讀），路徑和 `data/` 一樣相對於 cwd。
+
+合約：簽約一年（`Settings.contract_weeks`，預設 52 週），到期那週藝人進 `GameState.pending_renewals`，由 `renewal_ui` 跳出續約談判（危機與典禮之後）；藝人要求的抽成見 `recruitment::renewal_demand`（知名度越高、叛逆 ≥ 60 越低，下限 10%），可以照要求續約（`RenewContract { accept_demand: true }`，自信 +3）、堅持原條件（叛逆 +10、壓力 +5）或不續約（`ReleaseArtist`，藝人離開，依索引的 `pending_gigs`／`active_crises` 會跟著位移）。
 
 經濟：通告酬勞由公司依藝人的 `commission_rate` 抽成入帳（`game::company_cut`），打工收入全額入帳；每週扣 `base_weekly_upkeep`（房租）加辦公室等級的維護費。數值依據見 `docs/balance.md`。
 
@@ -85,17 +93,17 @@ office_ui → city_map_ui → avg_ui → ending_ui → ceremony_ui → events_ui
 ```
 data/
 ├── artists/         # ArtistDefinition (sample) + ArtistProspect (recruitable)
-├── awards/          # AwardDef (3 default awards)
-├── crises/          # CrisisDef (3 default crises)
-├── gigs/            # GigDef (12 gigs, 2 per category)
-├── jobs/            # JobDef (3 default jobs)
+├── awards/          # AwardDef (6 awards)
+├── crises/          # CrisisDef (8 crises)
+├── gigs/            # GigDef (43 gigs, 7–8 per category, every recognition tier)
+├── jobs/            # JobDef (8 jobs)
 ├── locations/       # LocationDef (7 map locations, services, host)
 ├── offices/         # OfficeUpgradeDef (3 tiers)
-├── outfits/         # OutfitDef (4 default outfits)
-├── photoshoots/     # PhotoShootDef (3 photo shoots)
-├── scripts/         # Vec<ScriptDef> per file (story_*.ron: 4 artist arcs, misc, endings, epilogues)
-├── training/        # TrainingDef (3 default trainings)
-└── trips/           # TripDef (3 trips)
+├── outfits/         # OutfitDef (10 outfits)
+├── photoshoots/     # PhotoShootDef (5 photo shoots)
+├── scripts/         # Vec<ScriptDef> per file (story_*.ron: 4 artist arcs, misc, business locations, endings, epilogues; events_*.ron: random/personal events)
+├── training/        # TrainingDef (6 trainings, one per skill)
+└── trips/           # TripDef (5 trips)
 ```
 
 ### Brand
@@ -108,19 +116,20 @@ data/
 ## Testing
 
 ```bash
-cargo test --workspace          # 168 tests
+cargo test --workspace          # 187 tests
 cargo test -p stardom-core      # 只跑 core（不必編 Bevy，快很多）
 cargo test -p stardom-core gig_pool::        # 跑單一模組
 cargo test -p stardom-core generate_pool_filters_by_rotation  # 跑單一測試
 cargo clippy --workspace -- -D warnings
 cargo fmt --check --all
 cargo run -p redo-stardom       # 啟動遊戲（必須在 repo 根目錄執行）
+cargo run -p stardom-editor     # 資料編輯器（同樣在 repo 根目錄執行）
 env REDO_STARDOM_SHOTS=<dir> cargo run -p redo-stardom  # 自動巡覽各畫面並存截圖後結束
 cargo run -p stardom-core --example balance --release [局數]  # 三年平衡模擬（策略 × 單人/滿編）
 ```
 
 - 美術流程：`tools/art/gen.sh <name>...`（codex 生圖，提示詞在 `tools/art/prompts/`）→ `uv run tools/pixelize.py bg|sprite|sheet ...` 轉成像素素材，細節見 `docs/asset-conventions.md`
-- `stardom-core` 的 `lib.rs` 有一個測試會解析 `data/**` 下所有 RON 並檢查交叉引用（劇本 speaker 白名單、節點跳轉、地點 slug 等）；新增資料檔要在該測試登記
+- 資料檢查在 `stardom-core/src/validate.rs`：解析 `data/**` 下所有 RON 並檢查交叉引用（劇本 speaker 白名單 `SPEAKERS`、節點跳轉、地點 slug、事件圖檔案等），測試和編輯器共用；新增資料檔類型要在 `DataKind::of` 登記，編輯器的 `convert.rs` 也要對應型別
 - 截圖巡覽在 `redo-stardom/src/dev_capture.rs`，改 UI 後用它產生截圖檢查；各版 UI 截圖依序存在 `docs/screenshots/NN-<名稱>/`（索引見該目錄 README），改版後新增一組。
 
 - 測試都是各模組內的 `#[cfg(test)] mod tests`，沒有 `tests/` 整合測試目錄。
