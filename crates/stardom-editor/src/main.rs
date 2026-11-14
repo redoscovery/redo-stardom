@@ -34,25 +34,33 @@ fn main() -> eframe::Result {
     )
 }
 
-/// Add a CJK fallback font: a system font if there is one, else the game's pixel font.
+/// Add CJK fallback fonts: every system font found (each covers different
+/// symbols, e.g. STHeiti lacks the ・ in 尾聲・…), then the game's pixel font.
 fn install_fonts(ctx: &egui::Context) {
     let candidates = [
         "/System/Library/Fonts/STHeiti Medium.ttc",
         "/System/Library/Fonts/Hiragino Sans GB.ttc",
+        "/System/Library/Fonts/CJKSymbolsFallback.ttc",
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
         "C:/Windows/Fonts/msjh.ttc",
         "assets/fonts/fusion-pixel-12px-zh_hant.otf",
     ];
-    let Some(bytes) = candidates.iter().find_map(|p| std::fs::read(p).ok()) else {
+    let found: Vec<(String, Vec<u8>)> = candidates
+        .iter()
+        .filter_map(|p| std::fs::read(p).ok().map(|b| (p.to_string(), b)))
+        .collect();
+    if found.is_empty() {
         eprintln!("no CJK font found; Chinese text will not render");
         return;
-    };
+    }
     let mut fonts = egui::FontDefinitions::default();
-    fonts
-        .font_data
-        .insert("cjk".into(), Arc::new(egui::FontData::from_owned(bytes)));
-    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-        fonts.families.entry(family).or_default().push("cjk".into());
+    for (name, bytes) in found {
+        fonts
+            .font_data
+            .insert(name.clone(), Arc::new(egui::FontData::from_owned(bytes)));
+        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+            fonts.families.entry(family).or_default().push(name.clone());
+        }
     }
     ctx.set_fonts(fonts);
 }
@@ -78,6 +86,32 @@ struct Editor {
     filter: String,
     report: Option<Vec<String>>,
     status: String,
+    /// Screenshot tour (`STARDOM_EDITOR_SHOTS=<dir>`), for checking the UI.
+    tour: Option<Tour>,
+}
+
+/// Open a few files, save a screenshot of each, then quit.
+struct Tour {
+    dir: PathBuf,
+    frame: u32,
+    step: usize,
+}
+
+/// Files the screenshot tour opens, and the shot name for each.
+const TOUR: [(&str, &str); 3] = [
+    ("gigs/default_gigs.ron", "editor-gigs"),
+    ("scripts/story_su_zhiqing.ron", "editor-script"),
+    ("jobs/default_jobs.ron", "editor-jobs"),
+];
+
+/// Write an egui screenshot as a binary PPM (convert with `magick`).
+fn write_ppm(path: &std::path::Path, image: &egui::ColorImage) -> std::io::Result<()> {
+    let [w, h] = image.size;
+    let mut out = format!("P6\n{w} {h}\n255\n").into_bytes();
+    for px in &image.pixels {
+        out.extend_from_slice(&[px.r(), px.g(), px.b()]);
+    }
+    std::fs::write(path, out)
 }
 
 impl Editor {
@@ -95,6 +129,44 @@ impl Editor {
             filter: String::new(),
             report: None,
             status,
+            tour: std::env::var_os("STARDOM_EDITOR_SHOTS").map(|dir| Tour {
+                dir: dir.into(),
+                frame: 0,
+                step: 0,
+            }),
+        }
+    }
+
+    /// Advance the screenshot tour: open a file, wait for it to draw, shoot.
+    fn run_tour(&mut self, ctx: &egui::Context) {
+        let Some(tour) = &mut self.tour else { return };
+        ctx.request_repaint();
+        let shot = ctx.input(|i| {
+            i.raw.events.iter().find_map(|e| match e {
+                egui::Event::Screenshot { image, .. } => Some(image.clone()),
+                _ => None,
+            })
+        });
+        if let Some(image) = shot {
+            let name = TOUR[tour.step].1;
+            if let Err(e) = write_ppm(&tour.dir.join(format!("{name}.ppm")), &image) {
+                eprintln!("{name}: {e}");
+            }
+            tour.step += 1;
+            tour.frame = 0;
+        }
+        let Some(tour) = &mut self.tour else { return };
+        if tour.step >= TOUR.len() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+        tour.frame += 1;
+        let (rel, _) = TOUR[tour.step];
+        if tour.frame == 1 {
+            let path = self.root.join("data").join(rel);
+            self.open_file(rel, &path);
+        } else if tour.frame == 20 {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
         }
     }
 
@@ -143,6 +215,7 @@ impl Editor {
 
 impl eframe::App for Editor {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.run_tour(ctx);
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) {
             self.save();
         }
@@ -351,7 +424,7 @@ fn entry_form(ui: &mut egui::Ui, open: &mut Open) {
     if let Some(err) = &open.error {
         ui.colored_label(egui::Color32::LIGHT_RED, format!("不能儲存：{err}"));
     }
-    ui.small("小提示：選項類的值（例如 Music、Pure）要打正確的英文名稱，打錯時上面會列出可以用的值。要把「None」改成有值，請切到 JSON 模式。");
+    ui.small("小提示：選項類的值（例如 Music、Pure）要打正確的英文名稱，打錯時上面會列出可以用的值。「None」可以按「填入」改成文字，其他型別請切到 JSON 模式。");
     ui.separator();
 
     let mut changed = false;
@@ -496,7 +569,7 @@ fn edit_array(ui: &mut egui::Ui, items: &mut Vec<Value>, id: egui::Id) -> bool {
             if ui.small_button("複製").clicked() {
                 action = Some((i, 2));
             }
-            if ui.small_button("✕").clicked() {
+            if ui.small_button("刪除").clicked() {
                 action = Some((i, 0));
             }
             if is_leaf(item) || is_short_tuple(item) {
