@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project Overview
 
 REDÓ Stardom 是一款明星經紀模擬遊戲，靈感來自經典 DOS 遊戲《明星志願》系列。
-目前處於 v0.1.1 可玩原型階段：場景式畫面（辦公室、城市地圖、地點 AVG），部分美術為暫代。
+目前處於 v0.1.1 可玩原型階段：場景式畫面（辦公室、城市地圖、地點 AVG），有年度大獎典禮、結局與藝人個別尾聲、三格存檔。
 
 ## Architecture
 
@@ -53,7 +53,7 @@ REDÓ Stardom 是一款明星經紀模擬遊戲，靈感來自經典 DOS 遊戲�
 
 InGame 的 egui 系統用 `.chain()` 串接，各自在不是自己場景時 early return：
 ```
-office_ui → city_map_ui → avg_ui → events_ui → week_report_ui
+office_ui → city_map_ui → avg_ui → ending_ui → ceremony_ui → events_ui → week_report_ui
 ```
 
 - 字型在 `Update` schedule 第一幀載入（不是 Startup，因 egui context 尚未就緒）
@@ -64,7 +64,7 @@ office_ui → city_map_ui → avg_ui → events_ui → week_report_ui
 - 字級只用 12 / 18 / 24 / 48（`theme::FONT_*`），維持 12px 點陣字的整數倍縮放
 - `widgets::portrait` 有立繪就裁頭肩部位顯示（`ui::register_portraits` 載入後註冊成 egui 貼圖），沒有立繪的角色才用程序化頭像
 - AVG 對話（`ui/avg.rs`）播 `GameState.script_queue` 的第一則劇本；佇列空了才顯示地點選單（接通告／服裝／邀請／離開）。有劇本、週結算或危機時，辦公室與地圖的點擊都會被擋住
-- 週結算與危機事件用 `egui::Modal`；危機會等週結算關閉後才顯示
+- 週結算與危機事件用 `egui::Modal`；頒獎典禮（`ui/ceremony.rs`）等週結算關閉後才顯示，危機再等典禮結束
 - 卡片格狀排版用 `widgets::card_grid`（固定大小 + 裁切），避免卡片在 `Grid`/`Frame` 中被內容撐爆
 
 ### Game Loop
@@ -75,6 +75,10 @@ office_ui → city_map_ui → avg_ui → events_ui → week_report_ui
 3. `execute_week()`: 快照狀態 → 逐一發送 GameCommand → AdvanceWeek → 比對前後差異 → 產生 WeekReport
 4. 顯示結算報表（卡片逐張出現），按「確定」或 Enter／空白鍵關閉；動畫未播完時按鍵會先跳過動畫
 5. 下一週開始：天數重設、奇數週重抽通告看板（`gig_board`）、排入 WeekStart 劇本
+
+破產或三年期滿時排入一則 `Ending` 劇本；期滿時後面再接每位藝人的 `Epilogue` 尾聲，全部播完由 `ui/ending.rs` 顯示結局標題卡。年度大獎每個獎每年一次、只有一位得主，結果放在 `GameState.pending_ceremonies` 給典禮畫面播。存檔三格 `saves/slot{1,2,3}.ron`（秘書視窗存、主選單「繼續遊戲」選格讀），路徑和 `data/` 一樣相對於 cwd。
+
+經濟：通告酬勞由公司依藝人的 `commission_rate` 抽成入帳（`game::company_cut`），打工收入全額入帳；每週扣 `base_weekly_upkeep`（房租）加辦公室等級的維護費。數值依據見 `docs/balance.md`。
 
 ### Data Files
 
@@ -88,8 +92,10 @@ data/
 ├── locations/       # LocationDef (7 map locations, services, host)
 ├── offices/         # OfficeUpgradeDef (3 tiers)
 ├── outfits/         # OutfitDef (4 default outfits)
-├── scripts/         # Vec<ScriptDef> per file (story_*.ron: 3 artist arcs + misc)
-└── training/        # TrainingDef (3 default trainings)
+├── photoshoots/     # PhotoShootDef (3 photo shoots)
+├── scripts/         # Vec<ScriptDef> per file (story_*.ron: 4 artist arcs, misc, endings, epilogues)
+├── training/        # TrainingDef (3 default trainings)
+└── trips/           # TripDef (3 trips)
 ```
 
 ### Brand
@@ -102,7 +108,7 @@ data/
 ## Testing
 
 ```bash
-cargo test --workspace          # 156 tests
+cargo test --workspace          # 168 tests
 cargo test -p stardom-core      # 只跑 core（不必編 Bevy，快很多）
 cargo test -p stardom-core gig_pool::        # 跑單一模組
 cargo test -p stardom-core generate_pool_filters_by_rotation  # 跑單一測試
@@ -110,6 +116,7 @@ cargo clippy --workspace -- -D warnings
 cargo fmt --check --all
 cargo run -p redo-stardom       # 啟動遊戲（必須在 repo 根目錄執行）
 env REDO_STARDOM_SHOTS=<dir> cargo run -p redo-stardom  # 自動巡覽各畫面並存截圖後結束
+cargo run -p stardom-core --example balance --release [局數]  # 三年平衡模擬（策略 × 單人/滿編）
 ```
 
 - 美術流程：`tools/art/gen.sh <name>...`（codex 生圖，提示詞在 `tools/art/prompts/`）→ `uv run tools/pixelize.py bg|sprite|sheet ...` 轉成像素素材，細節見 `docs/asset-conventions.md`
@@ -141,12 +148,12 @@ env REDO_STARDOM_SHOTS=<dir> cargo run -p redo-stardom  # 自動巡覽各畫面�
 | `docs/architecture.md` | 架構總覽（兩層結構、UI 面板對應、模組分工） |
 | `docs/superpowers/specs/` | 設計規格（early-stage，程式碼為準） |
 | `config/settings.toml` | 可調整的遊戲設定 |
+| `docs/balance.md` | 數值目標、平衡模擬結果與調整紀錄 |
 | `BACKLOG.md` | 待辦清單（roadmap / 隨手記，見下方 Backlog 一節） |
 
 ## Known Issues
 
 - Fusion Pixel 12px 繁中覆蓋率 92%，部分罕用字可能缺字
-- 秘書動作表、三張坐姿表與標準／高級辦公室背景是暫代素材（見 `BACKLOG.md`）
 
 ## Backlog
 

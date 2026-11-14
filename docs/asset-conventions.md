@@ -24,7 +24,7 @@ data/                # Game content definitions (RON format, separate from asset
 - 美術用 codex CLI 生圖：`tools/art/gen.sh <name>...` 讀 `tools/art/prompts/<name>.txt`（第一行可寫 `ref: <圖>...` 帶參考圖），原圖輸出到 `tools/art/raw/`（不進版控）
 - 原圖用 `uv run tools/pixelize.py` 轉成遊戲素材：
   - `bg`：裁成 4:3、縮到 512×384、減到 64 色
-  - `sprite`：洋紅（#FF00FF）背景去背、裁切、縮到指定高度（立繪 250px、48 色）
+  - `sprite`：洋紅（#FF00FF）背景去背、裁切、縮到指定高度（立繪 250px、48 色）。去背只認純洋紅和緊鄰它的邊緣色，角色身上的紫色不會被挖掉；提示詞仍應避免角色穿洋紅色
   - `sheet`：切出 R×C 格，依頭部中心與最低點對齊，排成等大格子（坐姿 4×2、格 44×50；秘書 2×4、格 80×76）
 - 檔名：`backgrounds/office-<tier>.png`、`backgrounds/location-<slug>.png`、`backgrounds/city-map.png`、`characters/<slug>-portrait.png`、`characters/<slug>-seated.png`、`characters/secretary-sheet.png`、`ui/prop-*.png`。角色 slug 對照在 `assets/scenes/characters.ron`
 

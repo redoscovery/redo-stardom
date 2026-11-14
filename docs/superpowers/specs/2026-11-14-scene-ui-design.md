@@ -141,10 +141,31 @@ Artist { #[serde(default)] signed_week: u32 } // SignArtist 時設為 total_week
 | 林夢華（起始藝人） | 辦公室 | 1. 開場：第一天報到；2. 第 4 週後：對未來的不安（選擇影響壓力／形象）；3. 人氣 ≥ 30：第一次被認出來 |
 | 田中雪 | 咖啡廳，週三 | 1. 初遇：在角落彈吉他；2. 簽約 3 週後：想寫自己的歌；3. 人氣 ≥ 25：第一次登台的緊張 |
 | 林美琳 | 圖書館，週二 | 1. 初遇：讀劇本的女孩；2. 簽約 3 週後：想演戲的理由；3. 壓力 ≥ 60：深夜的自我懷疑 |
-| 陳瑞克 | 舞廳，週五 | 初遇（無後續章節） |
+| 陳瑞克 | 舞廳，週五 | 1. 初遇：舞池中央的男人；2. 簽約 3 週後：那張三萬塊的收據（對合約的不信任）；3. 人氣 ≥ 25：綜藝節目要他穿蓬蓬裙跳舞 |
 
 另有 3 則地點隨機事件（咖啡廳、舞廳、圖書館各一，`Chance`），以及各地點負責人的招呼語：
 電視台「王製作」、唱片公司「張企劃」、廣告公司「莉莎總監」、服飾店「阿May 店長」。
+
+### 結局
+
+破產（`GameOver`）或三年目標期間結束（`PostEnding`）時，排入一則 `Ending` 劇本：條件成立的劇本中 priority 最高的那則。播完顯示結局標題卡，目標期間結束可以選擇繼續經營，破產只能回標題。
+
+| ID | 結局 | 條件 | Priority |
+|---|---|---|---|
+| 500 | 熄燈 | `Bankrupt` | 100 |
+| 503 | 三冠之夜 | `AwardsAtLeast(3)` | 90 |
+| 502 | 第一座獎盃 | `AwardsAtLeast(1)` | 50 |
+| 501 | 還在路上 | （無） | 0 |
+
+目標期間結束（不含破產）時，結局之後接著播每位旗下藝人的尾聲（`Epilogue` 劇本，`subject` 是該藝人）：每人取條件成立中 priority 最高的一則，依序是得過獎（`AwardWonBy`，20）、知名度 ≥ 2000（`RecognitionAtLeast`，10）、一般（0）。尾聲全部播完才顯示結局標題卡。劇本在 `data/scripts/story_epilogues.ron`（ID 610–642）。
+
+### 年度大獎
+
+每個獎每年在頒獎月份舉辦一次（`ceremonies_held` 記錄年份）。入圍條件是做過該類別的通告；我方入圍者中分數最高的人，分數超過 AI 對手（`ai_competitor_score`、`rival_name`）就得獎，每個獎只有一位得主。結果放進 `pending_ceremonies`，週結算關閉後顯示頒獎典禮畫面（`ui/ceremony.rs`：舞台、入圍名單、「得獎的是……」、揭曉），按一下或 Enter 關閉；危機事件等典禮結束才出現。
+
+### 存檔
+
+三格存檔 `saves/slot{1,2,3}.ron`。秘書視窗的「存檔 1／2／3」按鈕寫入（滑鼠停在按鈕上會顯示該格內容），主選單「繼續遊戲」打開存檔選單，列出每格的年週、資金與藝人數；訓練與打工的資料重新從 `data/` 讀。
 
 ## 7. 美術素材清單
 
@@ -167,7 +188,7 @@ Artist { #[serde(default)] signed_week: u32 } // SignArtist 時設為 total_week
 - 藝人走路、轉身動畫；鏡子
 - 服裝反映在 Q 版上（服裝只影響數值與資料卡的程序化頭像）
 - 週結算小劇場的動作動畫（維持現有結算卡片）
-- 藝人模式、存讀檔 UI
+- 藝人模式
 
 ## 9. 實作清單
 
@@ -175,7 +196,7 @@ Artist { #[serde(default)] signed_week: u32 } // SignArtist 時設為 total_week
 - [x] core：劇本觸發與條件、ChooseDialogue／FinishScript、signed_week、效果套用 subject
 - [x] data：地點、通告擴充、候選人 slug、辦公室上限、劇本
 - [x] tools/pixelize.py：背景、設定圖切格對齊、立繪去背
-- [ ] 美術：辦公室 ×4、地圖、地點 ×7、道具、秘書、坐姿 ×4、立繪 ×9 — 缺標準／高級辦公室、秘書動作表、3 張坐姿表（目前為暫代，見 `docs/devlog/`）
+- [x] 美術：辦公室 ×4、地圖、地點 ×7、道具、秘書、坐姿 ×4、立繪 ×9
 - [x] app：512×384 像素畫布與 2× 相機、場景切換（辦公室／地圖／地點）
 - [x] app：辦公室場景（熱區、座位動畫、秘書狀態機、白板、獎盃、桌曆文字）
 - [x] app：藝人資料卡、帳簿、秘書紀錄（egui 視窗，沿用 theme/widgets）
@@ -183,3 +204,5 @@ Artist { #[serde(default)] signed_week: u32 } // SignArtist 時設為 total_week
 - [x] app：舊面板（hud／dashboard／central_tabs／game_log）退場，週結算與危機沿用
 - [x] dev_capture 巡覽更新、`docs/screenshots/03-scene-ui/`
 - [x] 文件：CLAUDE.md、architecture.md、asset-conventions.md（解析度）、ui-analysis.md 註記、README 狀態
+- [x] 結局（Ending 劇本 + 標題卡）、單格存讀檔
+- [x] 陳瑞克簽約後劇情、藝人個別尾聲、三格存檔、年度大獎典禮
