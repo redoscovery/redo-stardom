@@ -175,17 +175,31 @@ pub fn ceremony_ui(
     }
 }
 
-/// Red curtains, a dark stage and sweeping spotlights.
+/// Red curtains, a dark stage and sweeping spotlights; the stage art
+/// (`ceremony-stage`) replaces the painted curtains when present.
 fn paint_stage(p: &egui::Painter, rect: egui::Rect, t: f64) {
-    p.rect_filled(rect, 0.0, INK);
-    // Stage floor
+    let art = widgets::paint_backdrop_art(p, rect, "ceremony-stage");
+    if art {
+        // Dim it, and darker still behind the text column, so the white
+        // and gold names stay readable over the trophy.
+        p.rect_filled(rect, 0.0, Color32::from_black_alpha(80));
+        let column = egui::Rect::from_center_size(
+            rect.center(),
+            egui::vec2(560.0_f32.min(rect.width()), rect.height()),
+        );
+        p.rect_filled(column, 0.0, Color32::from_black_alpha(120));
+    } else {
+        p.rect_filled(rect, 0.0, INK);
+    }
     let floor = egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 150.0), rect.max);
-    p.rect_filled(floor, 0.0, theme::shade(WOOD, 0.8));
-    p.rect_filled(
-        egui::Rect::from_min_size(floor.min, egui::vec2(rect.width(), 6.0)),
-        0.0,
-        GOLD_DEEP,
-    );
+    if !art {
+        p.rect_filled(floor, 0.0, theme::shade(WOOD, 0.8));
+        p.rect_filled(
+            egui::Rect::from_min_size(floor.min, egui::vec2(rect.width(), 6.0)),
+            0.0,
+            GOLD_DEEP,
+        );
+    }
     // Spotlights from the top corners, swaying.
     for (k, x0) in [rect.left() + 120.0, rect.right() - 120.0]
         .into_iter()
@@ -203,6 +217,9 @@ fn paint_stage(p: &egui::Painter, rect: egui::Rect, t: f64) {
             Color32::from_rgba_unmultiplied(0xff, 0xee, 0xbb, 22),
             egui::Stroke::NONE,
         ));
+    }
+    if art {
+        return;
     }
     // Curtains with pixel folds
     let w = 90.0;

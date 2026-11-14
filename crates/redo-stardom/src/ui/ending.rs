@@ -81,7 +81,7 @@ pub fn ending_ui(
         .show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(screen.size(), egui::Sense::click());
             let p = ui.painter().clone();
-            widgets::paint_night_city(&p, rect, t);
+            widgets::paint_title_backdrop(&p, rect, t);
 
             let top = rect.top() + rect.height() * 0.2;
             p.text(

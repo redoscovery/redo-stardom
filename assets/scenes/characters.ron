@@ -12,4 +12,6 @@ Characters([
     ("張企劃", "host-record"),
     ("莉莎總監", "host-ad"),
     ("阿May店長", "host-boutique"),
+    ("粉絲", "fan"),
+    ("記者", "reporter"),
 ])

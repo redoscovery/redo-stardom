@@ -21,6 +21,6 @@ for name in "$@"; do
   prompt="Use your image generation tool to create exactly ONE image. $STYLE
 $body
 Copy the generated image file to $out (create no other files) and print that path."
-  (cd "$ART/raw" && codex exec --skip-git-repo-check -s workspace-write "${refs[@]}" -- "$prompt" > "$ART/raw/$name.log" 2>&1) || true
+  (cd "$ART/raw" && codex exec --skip-git-repo-check -s workspace-write "${refs[@]}" -- "$prompt" < /dev/null > "$ART/raw/$name.log" 2>&1) || true
   if [[ -f "$out" ]]; then echo "ok   $name"; else echo "FAIL $name (see raw/$name.log)"; fi
 done

@@ -43,6 +43,7 @@ impl Plugin for UiPlugin {
                 register_portraits,
                 alias_stage_names,
                 register_event_cgs,
+                register_backdrops,
                 minigame::register_minigame_art,
             ),
         );
@@ -116,6 +117,33 @@ fn register_portraits(
         let size = egui::vec2(image.width() as f32, image.height() as f32);
         let texture = contexts.add_image(EguiTextureHandle::Strong(handle.clone()));
         widgets::register_portrait(name, texture, size);
+        false
+    });
+}
+
+/// Full-screen backgrounds drawn by egui screens (title, award night), under
+/// `cg:` keys; a missing file leaves the painted stand-in in place.
+fn register_backdrops(
+    mut contexts: EguiContexts,
+    assets: Res<AssetServer>,
+    images: Res<Assets<Image>>,
+    mut pending: Local<Option<Vec<PendingPortrait>>>,
+) {
+    let list = pending.get_or_insert_with(|| {
+        widgets::BACKDROPS
+            .iter()
+            .map(|key| (key.to_string(), format!("sprites/backgrounds/{key}.png")))
+            .filter(|(_, path)| std::path::Path::new("assets").join(path).exists())
+            .map(|(key, path)| (key, assets.load(path)))
+            .collect()
+    });
+    list.retain(|(key, handle)| {
+        let Some(image) = images.get(handle) else {
+            return true;
+        };
+        let size = egui::vec2(image.width() as f32, image.height() as f32);
+        let texture = contexts.add_image(EguiTextureHandle::Strong(handle.clone()));
+        widgets::register_cg(key, texture, size);
         false
     });
 }

@@ -58,7 +58,7 @@ InGame 的 egui 系統用 `.chain()` 串接，各自在不是自己場景時 ear
 office_ui → city_map_ui → avg_ui → ending_ui → ceremony_ui → events_ui → renewal_ui → minigame_ui → week_show_ui → week_report_ui → transition_ui
 ```
 
-音效：UI 程式用 `audio::play(ctx, Sfx::…)`（或只播一次的 `audio::play_once(ctx, key, …)`）把音效排進 egui context，`audio::play_sfx` 每幀播出；`widgets::game_button`／`tile` 點擊自帶 Click。音效檔由 `uv run tools/sfx.py` 合成（方波／三角波，需 ffmpeg）到 `assets/audio/se/`，秘書視窗可關（`Preferences.sound`）。背景音樂在 `bgm.rs`：`pick` 依最上層的畫面選曲（`Bgm` 決定檔名，個別地點與小遊戲可選配、缺檔退回上一層），`assets/audio/bgm/<檔名>.ogg` 啟動時掃描並預載，沒檔就靜音；曲目清單、規格與替換方式見 `docs/bgm.md`，秘書視窗可關（`Preferences.music`）。截圖巡覽會關掉音效與音樂。
+音效：UI 程式用 `audio::play(ctx, Sfx::…)`（或只播一次的 `audio::play_once(ctx, key, …)`）把音效排進 egui context，`audio::play_sfx` 每幀播出；`widgets::game_button`／`tile` 點擊自帶 Click。音效檔由 `uv run tools/sfx.py` 合成（方波／三角波，需 ffmpeg）到 `assets/audio/se/`，是暫代音，使用者會換成素材庫的音效（清單與替換方式見 `docs/sfx.md`；換過之後不要再跑 `sfx.py`），秘書視窗可關（`Preferences.sound`）。背景音樂在 `bgm.rs`：`pick` 依最上層的畫面選曲（`Bgm` 決定檔名，個別地點與小遊戲可選配、缺檔退回上一層），`assets/audio/bgm/<檔名>.ogg` 啟動時掃描並預載，沒檔就靜音；曲目清單、規格與替換方式見 `docs/bgm.md`，秘書視窗可關（`Preferences.music`）。截圖巡覽會關掉音效與音樂。
 
 `transition_ui`（`ui/transition.rs`）在 `CurrentScene` 改變時從黑幕分 4 階淡入（0.32 秒），畫在 Foreground 圖層蓋過所有視窗。
 
@@ -66,6 +66,7 @@ office_ui → city_map_ui → avg_ui → ending_ui → ceremony_ui → events_ui
 - UI 系統放在 `EguiPrimaryContextPass` schedule（不是 `Update`）
 - `run_if` 條件放在系統函式內部（early return），不用 `.run_if()`，因為與 `.chain()` 衝突
 - egui ctx 取得用 `let Ok(ctx) = contexts.ctx_mut() else { return; };`
+- 主選單（與結局標題卡）和頒獎典禮的全螢幕背景是 `sprites/backgrounds/title.png`、`ceremony-stage.png`（`widgets::BACKDROPS`，由 `ui::register_backdrops` 註冊），缺檔時改畫程式夜景與紅幕
 - 視覺風格（PC-98 色盤、雙線框、像素圖示）集中在 `ui/theme.rs`（色盤常數、`apply_style`、`boxed`/`titled` 框）與 `ui/widgets.rs`（像素圖示、量表、程序化頭像與照片、`tile`/`game_button`、夜景背景、`card_grid`）；新畫面沿用這兩個模組，不要直接用 egui 預設按鈕
 - 字級只用 12 / 18 / 24 / 48（`theme::FONT_*`），維持 12px 點陣字的整數倍縮放；每種字級對應一個角色（48 標題卡、24 視窗標題、18 卡片標題／名字／對話、其餘含數字一律 12）
 - 文字顏色照 `theme.rs`「Text colours」的角色用（`TEXT_HI`／`TEXT`／`TEXT_DIM`／`TEXT_FAINT`／`GOLD`／`UP`／`DOWN`，紙面用 `PAPER_*`，增減用 `theme::delta_color`）；ROSE、MINT、SKY 等強調色只給圖示、按鈕、特效，不當文字色。小標籤 `widgets::chip` 依意義用 `CHIP_INFO`／`CHIP_REQ`／`CHIP_GOOD`／`CHIP_BAD`
@@ -123,7 +124,7 @@ data/
 ## Testing
 
 ```bash
-cargo test --workspace          # 224 tests
+cargo test --workspace          # 226 tests
 cargo test -p stardom-core      # 只跑 core（不必編 Bevy，快很多）
 cargo test -p stardom-core daily::           # 跑單一模組
 cargo test -p stardom-core contract_runs_out_and_waits_for_renewal  # 跑單一測試
@@ -166,8 +167,9 @@ cargo run -p stardom-core --example balance --release [局數]  # 三年平衡�
 | `crates/redo-stardom/src/ui/week_plan.rs` | 活動安排暫存（deferred execution） |
 | `docs/architecture.md` | 架構總覽（兩層結構、UI 面板對應、模組分工） |
 | `docs/superpowers/specs/` | 設計規格（early-stage，程式碼為準） |
-| `config/settings.toml` | 可調整的遊戲設定 |
+| `config/settings.toml` | 可調整的遊戲設定（開新遊戲時讀取，沒寫的欄位用預設值；平衡模擬也讀） |
 | `docs/balance.md` | 數值目標、平衡模擬結果與調整紀錄 |
+| `docs/playtest.md` | 試玩清單、待決策事項、快速測試與調整方法 |
 | `BACKLOG.md` | 待辦清單（roadmap / 隨手記，見下方 Backlog 一節） |
 
 ## Known Issues

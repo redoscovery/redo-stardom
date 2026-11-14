@@ -42,7 +42,7 @@ fn main_menu_ui(
         .show(ctx, |ui| {
             let screen = ui.max_rect();
             let p = ui.painter().clone();
-            widgets::paint_night_city(&p, screen, t);
+            widgets::paint_title_backdrop(&p, screen, t);
 
             // Title logo with a hard drop shadow and a gentle float
             let float = ((t * 1.2).sin() * 3.0) as f32;
