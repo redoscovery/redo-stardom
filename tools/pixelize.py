@@ -29,7 +29,11 @@ from scipy import ndimage
 def key_magenta(img: Image.Image) -> Image.Image:
     a = np.array(img.convert("RGB")).astype(int)
     r, g, b = a[..., 0], a[..., 1], a[..., 2]
-    bg = (r > 170) & (b > 170) & (g < 120) & (abs(r - b) < 90)
+    pure = (r > 215) & (b > 215) & (g < 70)
+    near = (r > 170) & (b > 170) & (g < 120) & (abs(r - b) < 90)
+    # Loose magenta only counts at the edge of the pure background (anti-aliased
+    # fringe), so lilac/purple clothing inside the figure is kept.
+    bg = pure | (near & ndimage.binary_dilation(pure, iterations=3))
     fg = ndimage.binary_opening(~bg, iterations=1)
     # Bleed foreground colours into the background so downscaling has no magenta fringe.
     _, idx = ndimage.distance_transform_edt(~fg, return_indices=True)
