@@ -62,6 +62,10 @@ sprites/events/event-typhoon.png
 # its own scene with JobDef.scene, checked by stardom_core::validate)
 sprites/events/act-vocal.png
 
+# Sound effects — synthesized by tools/sfx.py (8-bit square/triangle/noise), Ogg Vorbis
+# (names listed in redo-stardom/src/audio.rs Sfx; a test checks every file exists)
+audio/se/click.ogg
+
 # UI
 sprites/ui/btn-normal.png
 sprites/ui/btn-hover.png

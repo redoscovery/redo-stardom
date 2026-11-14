@@ -58,6 +58,8 @@ InGame 的 egui 系統用 `.chain()` 串接，各自在不是自己場景時 ear
 office_ui → city_map_ui → avg_ui → ending_ui → ceremony_ui → events_ui → renewal_ui → week_show_ui → week_report_ui → transition_ui
 ```
 
+音效：UI 程式用 `audio::play(ctx, Sfx::…)`（或只播一次的 `audio::play_once(ctx, key, …)`）把音效排進 egui context，`audio::play_sfx` 每幀播出；`widgets::game_button`／`tile` 點擊自帶 Click。音效檔由 `uv run tools/sfx.py` 合成（方波／三角波，需 ffmpeg）到 `assets/audio/se/`，秘書視窗可關（`Preferences.sound`）。
+
 `transition_ui`（`ui/transition.rs`）在 `CurrentScene` 改變時從黑幕分 4 階淡入（0.32 秒），畫在 Foreground 圖層蓋過所有視窗。
 
 - 字型在 `Update` schedule 第一幀載入（不是 Startup，因 egui context 尚未就緒）
@@ -118,7 +120,7 @@ data/
 ## Testing
 
 ```bash
-cargo test --workspace          # 194 tests
+cargo test --workspace          # 198 tests
 cargo test -p stardom-core      # 只跑 core（不必編 Bevy，快很多）
 cargo test -p stardom-core daily::           # 跑單一模組
 cargo test -p stardom-core contract_runs_out_and_waits_for_renewal  # 跑單一測試
