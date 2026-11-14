@@ -7,7 +7,12 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Artist {
     pub id: ArtistId,
+    /// The name the public knows: the stage name if one was picked at signing.
     pub name: String,
+    /// Real name when it differs from `name` (empty otherwise). Story scripts
+    /// and art are keyed by the real name.
+    #[serde(default)]
+    pub real_name: String,
     pub age: u32,
     pub base_attributes: BaseAttributes,
     pub skills: ProfessionalSkills,
@@ -30,10 +35,32 @@ pub struct Artist {
 }
 
 impl Artist {
+    /// The artist's own name (scripts, portraits and sprites use it).
+    pub fn real_name(&self) -> &str {
+        if self.real_name.is_empty() {
+            &self.name
+        } else {
+            &self.real_name
+        }
+    }
+
+    /// Take a stage name; blank or the real name keeps the real name.
+    pub fn take_stage_name(&mut self, stage_name: &str) {
+        let stage_name = stage_name.trim();
+        if stage_name.is_empty() || stage_name == self.real_name() {
+            return;
+        }
+        if self.real_name.is_empty() {
+            self.real_name = std::mem::take(&mut self.name);
+        }
+        self.name = stage_name.to_string();
+    }
+
     pub fn new(id: ArtistId, name: String, age: u32, base_attributes: BaseAttributes) -> Self {
         Self {
             id,
             name,
+            real_name: String::new(),
             age,
             base_attributes,
             skills: ProfessionalSkills::default(),

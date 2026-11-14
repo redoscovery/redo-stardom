@@ -86,6 +86,8 @@ pub enum GameCommand {
     SignArtist {
         prospect_index: usize,
         commission_adjustment: i32,
+        /// Stage name to debut under; `None` (or the real name) keeps the real name.
+        stage_name: Option<String>,
     },
     /// Go to a city-map location; uses up one day. Ignored when no days are left.
     VisitLocation {
@@ -119,6 +121,9 @@ pub fn gig_cancel_penalty(gig: &GigDef) -> i64 {
 
 /// Maximum gigs per category on the gig board.
 const GIGS_PER_CATEGORY: usize = 3;
+
+/// Longest stage name, in characters (fits the name plates and cards).
+pub const MAX_STAGE_NAME_CHARS: usize = 6;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameState {
@@ -497,6 +502,7 @@ impl GameState {
             GameCommand::SignArtist {
                 prospect_index,
                 commission_adjustment,
+                stage_name,
             } => {
                 if self.artists.len() < self.company.max_artists as usize
                     && prospect_index < self.prospects.len()
@@ -509,6 +515,11 @@ impl GameState {
                     let mut artist = prospect.definition.into_artist();
                     artist.commission_rate = negotiated;
                     artist.signed_week = self.calendar.total_weeks_elapsed;
+                    if let Some(stage) = stage_name.as_deref()
+                        && self.stage_name_problem(stage).is_none()
+                    {
+                        artist.take_stage_name(stage);
+                    }
                     self.artists.push(artist);
                 }
             }
@@ -1204,6 +1215,44 @@ impl GameState {
         }
     }
 
+    /// Why `name` cannot be a new stage name, if it cannot: blank, too long,
+    /// or already used by someone on the roster (stage or real name).
+    pub fn stage_name_problem(&self, name: &str) -> Option<&'static str> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Some("名字不能空白");
+        }
+        if name.chars().count() > MAX_STAGE_NAME_CHARS {
+            return Some("名字太長了（最多 6 個字）");
+        }
+        if self
+            .artists
+            .iter()
+            .any(|a| a.name == name || a.real_name() == name)
+        {
+            return Some("公司裡已經有人叫這個名字");
+        }
+        None
+    }
+
+    /// The name to show for a script speaker: an artist's stage name when
+    /// the script uses their real name.
+    pub fn speaker_name(&self, speaker: &str) -> String {
+        self.artists
+            .iter()
+            .find(|a| a.real_name() == speaker)
+            .map_or_else(|| speaker.to_string(), |a| a.name.clone())
+    }
+
+    /// The real name behind a displayed name (a stage name maps back to
+    /// its artist's real name; anything else is returned as is).
+    pub fn real_name_of(&self, shown: &str) -> String {
+        self.artists
+            .iter()
+            .find(|a| a.name == shown)
+            .map_or_else(|| shown.to_string(), |a| a.real_name().to_string())
+    }
+
     /// Absolute week the artist's contract runs out.
     pub fn contract_end(&self, artist: &Artist) -> u32 {
         if artist.contract_until == 0 {
@@ -1815,12 +1864,55 @@ mod tests {
     }
 
     #[test]
+    fn signing_under_a_stage_name_keeps_the_real_name_for_scripts() {
+        let mut game = default_game();
+        game.prospects.push(make_prospect());
+        let real = game.prospects[0].definition.name.clone();
+        game.process_command(GameCommand::SignArtist {
+            prospect_index: 0,
+            commission_adjustment: 0,
+            stage_name: Some("  星野  ".into()),
+        });
+        let a = &game.artists[0];
+        assert_eq!(a.name, "星野");
+        assert_eq!(a.real_name(), real);
+        // scripts written with the real name show the stage name
+        assert_eq!(game.speaker_name(&real), "星野");
+        assert_eq!(game.speaker_name("周曉雯"), "周曉雯");
+    }
+
+    #[test]
+    fn stage_names_must_be_short_unique_and_not_blank() {
+        let mut game = default_game();
+        let mut a = make_artist_with_popularity(0);
+        a.take_stage_name("小雪");
+        game.artists.push(a);
+        assert!(game.stage_name_problem(" ").is_some());
+        assert!(game.stage_name_problem("一二三四五六七").is_some());
+        assert!(game.stage_name_problem("小雪").is_some());
+        assert!(game.stage_name_problem("Test").is_some()); // real name
+        assert_eq!(game.stage_name_problem("一二三四五六"), None);
+
+        // a refused name signs under the real name
+        game.prospects.push(make_prospect());
+        let real = game.prospects[0].definition.name.clone();
+        game.process_command(GameCommand::SignArtist {
+            prospect_index: 0,
+            commission_adjustment: 0,
+            stage_name: Some("小雪".into()),
+        });
+        assert_eq!(game.artists[1].name, real);
+        assert!(game.artists[1].real_name.is_empty());
+    }
+
+    #[test]
     fn sign_artist_from_prospects() {
         let mut game = default_game();
         game.prospects.push(make_prospect());
         game.process_command(GameCommand::SignArtist {
             prospect_index: 0,
             commission_adjustment: -5,
+            stage_name: None,
         });
         assert_eq!(game.artists.len(), 1);
         assert!((game.artists[0].commission_rate - 0.25).abs() < 0.01);
@@ -1842,6 +1934,7 @@ mod tests {
         game.process_command(GameCommand::SignArtist {
             prospect_index: 0,
             commission_adjustment: 0,
+            stage_name: None,
         });
         assert_eq!(game.artists.len(), 3);
         assert_eq!(game.prospects.len(), 1);
@@ -2720,6 +2813,7 @@ mod tests {
         game.process_command(GameCommand::SignArtist {
             prospect_index: 0,
             commission_adjustment: 0,
+            stage_name: None,
         });
         assert_eq!(game.artists[0].signed_week, 7);
     }

@@ -181,6 +181,7 @@ fn simulate(cat: &Catalogs, strat: Strategy, sign_all: bool) -> Run {
             g.process_command(GameCommand::SignArtist {
                 prospect_index: 0,
                 commission_adjustment: 0,
+                stage_name: None,
             });
         }
     }
