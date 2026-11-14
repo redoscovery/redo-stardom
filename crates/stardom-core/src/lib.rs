@@ -9,7 +9,6 @@ pub mod daily;
 pub mod data_loader;
 pub mod game;
 pub mod gig;
-pub mod gig_pool;
 pub mod job;
 pub mod leisure;
 pub mod location;
