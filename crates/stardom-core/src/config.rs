@@ -18,6 +18,21 @@ pub struct Settings {
     /// Rent, utilities and staff, paid every week on top of the office tier's upkeep.
     #[serde(default = "default_base_weekly_upkeep")]
     pub base_weekly_upkeep: i64,
+    /// Roll each day of training and jobs for success; off = every day is a
+    /// plain success (deterministic tests and simulation).
+    #[serde(default = "default_true")]
+    pub daily_rolls: bool,
+    /// Length of an artist contract (and of each renewal), in weeks.
+    #[serde(default = "default_contract_weeks")]
+    pub contract_weeks: u32,
+}
+
+fn default_contract_weeks() -> u32 {
+    52
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_base_weekly_upkeep() -> i64 {
@@ -47,6 +62,8 @@ impl Default for Settings {
             gig_par: default_gig_par(),
             gig_charm_weight: default_gig_charm_weight(),
             base_weekly_upkeep: default_base_weekly_upkeep(),
+            daily_rolls: true,
+            contract_weeks: default_contract_weeks(),
         }
     }
 }

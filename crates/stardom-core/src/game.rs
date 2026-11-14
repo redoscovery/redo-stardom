@@ -4,16 +4,18 @@ use crate::calendar::{self, Calendar, WEEKS_PER_YEAR};
 use crate::company::CompanyState;
 use crate::config::Settings;
 use crate::crisis::{self, CrisisDef};
+use crate::daily::{self, ArtistWeek, DayResult, Delta, WeekKind};
 use crate::gig::{GigCategory, GigDef, GigOutcome};
 use crate::job::JobDef;
 use crate::leisure::{self, PhotoShootDef, TripDef};
 use crate::location::{LocationDef, LocationId};
-use crate::narrative::{ScriptCondition, ScriptDef, ScriptEffect, ScriptId, ScriptTrigger};
+use crate::narrative::{ScriptCondition, ScriptDef, ScriptEffect, ScriptId, ScriptTrigger, Stat};
 use crate::office::{self, OfficeUpgradeDef};
 use crate::outfit::OutfitDef;
 use crate::persona::{ImageTag, ImageTags};
 use crate::recruitment::{self, ArtistProspect};
 use crate::scheduling;
+use crate::stats::RecognitionTier;
 use crate::training::TrainingDef;
 use crate::types::{Activity, ArtistId, AwardId, GigId, Money, OutfitId};
 use serde::{Deserialize, Serialize};
@@ -63,6 +65,17 @@ pub enum GameCommand {
         crisis_index: usize,
         choice: usize,
     },
+    /// Renew a contract that has run out (`pending_renewals`): either on the
+    /// artist's terms (`accept_demand`, lower commission) or on the old terms
+    /// (the artist resents it).
+    RenewContract {
+        artist: ArtistId,
+        accept_demand: bool,
+    },
+    /// Let an artist whose contract ran out leave the agency.
+    ReleaseArtist {
+        artist: ArtistId,
+    },
     PurchaseOutfit {
         outfit_id: OutfitId,
     },
@@ -105,7 +118,7 @@ pub fn gig_cancel_penalty(gig: &GigDef) -> i64 {
 }
 
 /// Maximum gigs per category on the gig board.
-const GIGS_PER_CATEGORY: usize = 2;
+const GIGS_PER_CATEGORY: usize = 3;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameState {
@@ -162,6 +175,24 @@ pub struct GameState {
     /// Ceremonies waiting to be presented, oldest first.
     #[serde(default)]
     pub pending_ceremonies: Vec<Ceremony>,
+    /// Artist cast as the subject of a queued `any_artist` script.
+    #[serde(default)]
+    pub script_cast: Vec<(ScriptId, ArtistId)>,
+    /// `any_artist` scripts already played, per artist.
+    #[serde(default)]
+    pub seen_cast: Vec<(ScriptId, ArtistId)>,
+    /// Absolute week each script last finished (for cooldowns).
+    #[serde(default)]
+    pub script_last_seen: Vec<(ScriptId, u32)>,
+    /// Day-by-day logs of the activities assigned this week.
+    #[serde(default)]
+    pub week_log: Vec<ArtistWeek>,
+    /// The finished week's logs, in roster order (for the presentation).
+    #[serde(default)]
+    pub last_week: Vec<ArtistWeek>,
+    /// Artists whose contract has run out, waiting for the manager's decision.
+    #[serde(default)]
+    pub pending_renewals: Vec<ArtistId>,
 }
 
 /// Result of one award night, for the presentation layer.
@@ -205,6 +236,12 @@ impl GameState {
             seen_scripts: Vec::new(),
             ceremonies_held: Vec::new(),
             pending_ceremonies: Vec::new(),
+            script_cast: Vec::new(),
+            seen_cast: Vec::new(),
+            script_last_seen: Vec::new(),
+            week_log: Vec::new(),
+            last_week: Vec::new(),
+            pending_renewals: Vec::new(),
         }
     }
 
@@ -239,23 +276,43 @@ impl GameState {
                     && !artist.is_locked()
                     && artist.current_activity == Activity::Idle
                 {
-                    let cost = scheduling::apply_training(artist, &training);
+                    let days = daily::roll_days(artist, self.settings.daily_rolls);
+                    let (cost, logs) = daily::train_week(artist, &training, &days);
                     self.company.spend(Money(cost));
+                    let id = artist.id;
+                    self.week_log.push(ArtistWeek {
+                        artist: id,
+                        kind: WeekKind::Training(training.skill),
+                        title: training.name.clone(),
+                        days: logs,
+                        gig_outcome: None,
+                    });
                 }
             }
             GameCommand::AssignJob { artist_index, job } => {
                 if let Some(artist) = self.artists.get_mut(artist_index)
                     && !artist.is_locked()
                     && artist.current_activity == Activity::Idle
+                    && job.is_available(artist.stats.recognition_tier())
                 {
-                    let pay = scheduling::apply_job(artist, &job);
+                    let days = daily::roll_days(artist, self.settings.daily_rolls);
+                    let (pay, logs) = daily::job_week(artist, &job, &days);
                     self.company.earn(Money(pay));
+                    let id = artist.id;
+                    self.week_log.push(ArtistWeek {
+                        artist: id,
+                        kind: WeekKind::Job(job.id),
+                        title: job.name.clone(),
+                        days: logs,
+                        gig_outcome: None,
+                    });
                 }
             }
             GameCommand::AssignGig { artist_index, gig } => {
                 if let Some(artist) = self.artists.get_mut(artist_index)
                     && !artist.is_locked()
                     && artist.current_activity == Activity::Idle
+                    && artist.stats.recognition_tier() >= gig.required_recognition_tier
                 {
                     scheduling::start_gig(artist, &gig);
                     self.gig_board.retain(|id| *id != gig.id);
@@ -267,7 +324,15 @@ impl GameState {
                     && !artist.is_locked()
                     && artist.current_activity == Activity::Idle
                 {
+                    let before = artist.stats.stress;
                     scheduling::apply_rest(artist);
+                    let week = daily::calm_week(
+                        artist.id,
+                        WeekKind::Rest,
+                        "休息",
+                        artist.stats.stress - before,
+                    );
+                    self.week_log.push(week);
                 }
             }
             GameCommand::AssignPhotoShoot {
@@ -292,9 +357,17 @@ impl GameState {
                     && artist.current_activity == Activity::Idle
                     && artist.stats.recognition_tier() >= shoot.required_recognition_tier
                 {
+                    let (pop, rec) = (artist.stats.popularity, artist.stats.recognition);
                     leisure::apply_photo_shoot(artist, &shoot, &outfit_tags);
                     artist.current_activity = Activity::PhotoShoot;
                     self.company.spend(Money(shoot.cost));
+                    // Fittings first, the shoot itself near the end of the week.
+                    let mut week = ArtistWeek::plain(artist.id, WeekKind::PhotoShoot, &shoot.name);
+                    week.days[5].deltas = vec![
+                        Delta::Popularity(artist.stats.popularity - pop),
+                        Delta::Recognition(artist.stats.recognition - rec),
+                    ];
+                    self.week_log.push(week);
                 }
             }
             GameCommand::AssignTrip { artist_index, trip } => {
@@ -302,9 +375,17 @@ impl GameState {
                     && !artist.is_locked()
                     && artist.current_activity == Activity::Idle
                 {
+                    let before = artist.stats.stress;
                     leisure::apply_trip(artist, &trip);
                     artist.current_activity = Activity::Travel;
                     self.company.spend(Money(trip.cost));
+                    let week = daily::calm_week(
+                        artist.id,
+                        WeekKind::Trip(trip.id),
+                        &trip.name,
+                        artist.stats.stress - before,
+                    );
+                    self.week_log.push(week);
                 }
             }
             GameCommand::CancelGig { artist_index } => {
@@ -357,6 +438,11 @@ impl GameState {
                     self.sync_max_artists();
                 }
             }
+            GameCommand::RenewContract {
+                artist,
+                accept_demand,
+            } => self.renew_contract(artist, accept_demand),
+            GameCommand::ReleaseArtist { artist } => self.release_artist(artist),
             GameCommand::RespondToCrisis {
                 crisis_index,
                 choice,
@@ -434,6 +520,8 @@ impl GameState {
                         .iter()
                         .any(|s| s.id == *id && matches!(s.trigger, ScriptTrigger::Visit(_)))
                 });
+                let queue = &self.script_queue;
+                self.script_cast.retain(|(id, _)| queue.contains(id));
             }
             GameCommand::ChooseDialogue {
                 script_id,
@@ -447,6 +535,15 @@ impl GameState {
                 if !self.seen_scripts.contains(&script_id) {
                     self.seen_scripts.push(script_id);
                 }
+                if let Some(pos) = self.script_cast.iter().position(|(id, _)| *id == script_id) {
+                    let cast = self.script_cast.remove(pos);
+                    if !self.seen_cast.contains(&cast) {
+                        self.seen_cast.push(cast);
+                    }
+                }
+                let week = self.calendar.total_weeks_elapsed;
+                self.script_last_seen.retain(|(id, _)| *id != script_id);
+                self.script_last_seen.push((script_id, week));
             }
         }
     }
@@ -473,15 +570,17 @@ impl GameState {
         self.visit_day = day;
         self.log(format!("{} 前往 {}", calendar::weekday_name(day), name));
 
-        let best = self
+        let mut candidates: Vec<&ScriptDef> = self
             .script_catalog
             .iter()
             .filter(|s| s.trigger == ScriptTrigger::Visit(location))
-            .filter(|s| self.script_eligible(s))
-            .max_by_key(|s| s.priority)
-            .map(|s| s.id);
-        if let Some(id) = best {
-            self.script_queue.push(id);
+            .collect();
+        candidates.sort_by_key(|s| std::cmp::Reverse(s.priority));
+        let best = candidates
+            .into_iter()
+            .find_map(|s| self.cast_script(s).map(|cast| (s.id, cast)));
+        if let Some((id, cast)) = best {
+            self.enqueue_script(id, cast);
         }
         self.calendar.advance_day();
     }
@@ -497,7 +596,7 @@ impl GameState {
         else {
             return;
         };
-        let subject = script.subject;
+        let subject = self.script_subject(script_id);
         for effect in effects {
             self.apply_script_effect(subject, &effect);
         }
@@ -522,6 +621,28 @@ impl GameState {
                 ScriptEffect::ChangeStress(d) => artist.stats.stress += d,
                 ScriptEffect::ChangeRecognition(d) => artist.stats.add_recognition(*d),
                 ScriptEffect::ChangeImage(tag, d) => artist.image.adjust(*tag, *d),
+                ScriptEffect::ChangeSkill(skill, d) if *d >= 0 => {
+                    artist.skills.apply_gain(*skill, *d)
+                }
+                ScriptEffect::ChangeSkill(skill, d) => artist.skills.apply_loss(*skill, -d),
+                ScriptEffect::ChangeAttribute(attr, d) => {
+                    *attr.value_mut(&mut artist.base_attributes) += d;
+                    artist.base_attributes.clamp();
+                }
+                ScriptEffect::ChangeConfidence(d) => {
+                    artist.traits.confidence += d;
+                    artist.traits.clamp();
+                }
+                ScriptEffect::ChangeRebellion(d) => {
+                    artist.traits.rebellion += d;
+                    artist.traits.clamp();
+                }
+                ScriptEffect::Disappear(weeks) => {
+                    if !artist.is_locked() {
+                        artist.locked_weeks = *weeks;
+                        artist.current_activity = Activity::Missing;
+                    }
+                }
                 ScriptEffect::AddMoney(_) => {}
             }
             artist.stats.clamp();
@@ -532,12 +653,120 @@ impl GameState {
         }
     }
 
-    /// Whether a script may be queued now: not already queued, not seen
-    /// (unless repeatable), and all conditions hold.
-    fn script_eligible(&self, script: &ScriptDef) -> bool {
-        (script.repeatable || !self.seen_scripts.contains(&script.id))
-            && !self.script_queue.contains(&script.id)
-            && script.conditions.iter().all(|c| self.condition_holds(c))
+    /// Whether a script may be queued now, and with which subject: not
+    /// queued, off cooldown, not seen (unless repeatable), and all conditions
+    /// hold. `any_artist` scripts cast a random free artist meeting the subject
+    /// conditions (once per artist unless repeatable). `None` = not eligible.
+    fn cast_script(&self, script: &ScriptDef) -> Option<Option<ArtistId>> {
+        if self.script_queue.contains(&script.id) {
+            return None;
+        }
+        let now = self.calendar.total_weeks_elapsed;
+        let cooling = self
+            .script_last_seen
+            .iter()
+            .any(|(id, w)| *id == script.id && now < w + script.cooldown_weeks);
+        if cooling {
+            return None;
+        }
+        if !script.any_artist {
+            let fresh = script.repeatable || !self.seen_scripts.contains(&script.id);
+            return (fresh
+                && script
+                    .conditions
+                    .iter()
+                    .all(|c| self.condition_holds_for(c, script.subject)))
+            .then_some(script.subject);
+        }
+        // Shared conditions (including chance rolls) are checked once.
+        let shared_ok = script
+            .conditions
+            .iter()
+            .filter(|c| !c.is_about_subject())
+            .all(|c| self.condition_holds(c));
+        if !shared_ok {
+            return None;
+        }
+        let candidates: Vec<ArtistId> = self
+            .artists
+            .iter()
+            .filter(|a| !a.is_locked())
+            .filter(|a| script.repeatable || !self.seen_cast.contains(&(script.id, a.id)))
+            .filter(|a| {
+                script
+                    .conditions
+                    .iter()
+                    .filter(|c| c.is_about_subject())
+                    .all(|c| self.condition_holds_for(c, Some(a.id)))
+            })
+            .map(|a| a.id)
+            .collect();
+        if candidates.is_empty() {
+            return None;
+        }
+        use rand::Rng;
+        let pick = candidates[rand::rng().random_range(0..candidates.len())];
+        Some(Some(pick))
+    }
+
+    fn enqueue_script(&mut self, id: ScriptId, cast: Option<ArtistId>) {
+        self.script_queue.push(id);
+        let any = self
+            .script_catalog
+            .iter()
+            .any(|s| s.id == id && s.any_artist);
+        if any && let Some(artist) = cast {
+            self.script_cast.push((id, artist));
+        }
+    }
+
+    /// The artist a script's effects and `{name}` refer to.
+    pub fn script_subject(&self, id: ScriptId) -> Option<ArtistId> {
+        self.script_cast
+            .iter()
+            .find(|(sid, _)| *sid == id)
+            .map(|(_, a)| *a)
+            .or_else(|| {
+                self.script_catalog
+                    .iter()
+                    .find(|s| s.id == id)
+                    .and_then(|s| s.subject)
+            })
+    }
+
+    /// Script text with `{name}` replaced by the subject's name.
+    pub fn script_text(&self, id: ScriptId, text: &str) -> String {
+        if !text.contains("{name}") {
+            return text.to_string();
+        }
+        let name = self
+            .script_subject(id)
+            .and_then(|a| self.artists.iter().find(|x| x.id == a))
+            .map(|a| a.name.as_str())
+            .unwrap_or("藝人");
+        text.replace("{name}", name)
+    }
+
+    /// Evaluate a condition that is about the subject (others: `condition_holds`).
+    fn condition_holds_for(&self, condition: &ScriptCondition, subject: Option<ArtistId>) -> bool {
+        let stat = |stat: &Stat| -> Option<i64> {
+            let a = self.artists.iter().find(|a| Some(a.id) == subject)?;
+            Some(match stat {
+                Stat::Recognition => a.stats.recognition,
+                Stat::Popularity => a.stats.popularity as i64,
+                Stat::Stress => a.stats.stress as i64,
+                Stat::Reputation => a.stats.reputation as i64,
+                Stat::Confidence => a.traits.confidence as i64,
+                Stat::Rebellion => a.traits.rebellion as i64,
+                Stat::Attribute(attr) => attr.value_from(&a.base_attributes) as i64,
+                Stat::Skill(skill) => a.skills.get(*skill) as i64,
+            })
+        };
+        match condition {
+            ScriptCondition::SubjectAtLeast(s, n) => stat(s).is_some_and(|v| v >= *n),
+            ScriptCondition::SubjectAtMost(s, n) => stat(s).is_some_and(|v| v <= *n),
+            other => self.condition_holds(other),
+        }
     }
 
     /// Evaluate a single script condition against the current state.
@@ -574,6 +803,11 @@ impl GameState {
                 use rand::Rng;
                 rand::rng().random_range(0..100) < *pct
             }
+            ScriptCondition::MonthBetween(from, to) => {
+                (*from..=*to).contains(&self.calendar.approximate_month())
+            }
+            // Subject conditions need a subject: see `condition_holds_for`.
+            ScriptCondition::SubjectAtLeast(..) | ScriptCondition::SubjectAtMost(..) => false,
         }
     }
 
@@ -617,15 +851,16 @@ impl GameState {
             .script_catalog
             .iter()
             .filter(|s| s.trigger == ScriptTrigger::WeekStart)
-            .filter(|s| self.script_eligible(s))
             .collect();
         candidates.sort_by_key(|s| std::cmp::Reverse(s.priority));
-        let ids: Vec<ScriptId> = candidates
-            .iter()
+        let picked: Vec<(ScriptId, Option<ArtistId>)> = candidates
+            .into_iter()
+            .filter_map(|s| self.cast_script(s).map(|cast| (s.id, cast)))
             .take(MAX_WEEK_START_SCRIPTS)
-            .map(|s| s.id)
             .collect();
-        self.script_queue.extend(ids);
+        for (id, cast) in picked {
+            self.enqueue_script(id, cast);
+        }
     }
 
     /// Image tags with the equipped outfit applied (what gigs and awards see).
@@ -684,7 +919,11 @@ impl GameState {
                     .filter(|s| {
                         s.trigger == ScriptTrigger::Epilogue && s.subject == Some(artist.id)
                     })
-                    .filter(|s| s.conditions.iter().all(|c| self.condition_holds(c)))
+                    .filter(|s| {
+                        s.conditions
+                            .iter()
+                            .all(|c| self.condition_holds_for(c, s.subject))
+                    })
                     .max_by_key(|s| s.priority)
                     .map(|s| s.id)
             })
@@ -694,17 +933,26 @@ impl GameState {
         }
     }
 
-    /// Redraw the gig board: up to 2 random gigs per category from `gig_catalog`.
+    /// Redraw the gig board: up to 3 random gigs per category from `gig_catalog`,
+    /// among those at most one tier above the roster's best-known artist (so
+    /// the board shows the next step up, not out-of-reach star gigs).
     /// Call at new game; `AdvanceWeek` calls it on odd weeks.
     pub fn refresh_gig_board(&mut self) {
         use rand::seq::IndexedRandom;
         let mut rng = rand::rng();
+        let reach = self
+            .artists
+            .iter()
+            .map(|a| a.stats.recognition_tier())
+            .max()
+            .unwrap_or(RecognitionTier::Unknown)
+            .next();
         self.gig_board.clear();
         for cat in GigCategory::ALL {
             let ids: Vec<GigId> = self
                 .gig_catalog
                 .iter()
-                .filter(|g| g.category == cat)
+                .filter(|g| g.category == cat && g.required_recognition_tier <= reach)
                 .map(|g| g.id)
                 .collect();
             self.gig_board
@@ -720,6 +968,21 @@ impl GameState {
             "--- 第 {} 年 第 {} 週 ---",
             self.calendar.year, self.calendar.week
         ));
+
+        // Week logs for artists who were not assigned anything this week.
+        for (i, artist) in self.artists.iter().enumerate() {
+            if self.week_log.iter().any(|w| w.artist == artist.id) {
+                continue;
+            }
+            let week = if let Some((_, gig)) = self.pending_gigs.iter().find(|(idx, _)| *idx == i) {
+                ArtistWeek::plain(artist.id, WeekKind::Gig(gig.category), &gig.name)
+            } else if artist.current_activity == Activity::Missing {
+                ArtistWeek::plain(artist.id, WeekKind::Missing, "聯絡不上")
+            } else {
+                ArtistWeek::plain(artist.id, WeekKind::Idle, "待在公司")
+            };
+            self.week_log.push(week);
+        }
 
         // Decrement gig lock timers
         for artist in &mut self.artists {
@@ -738,10 +1001,27 @@ impl GameState {
                     let roll = rand::rng().random_range(0.9..1.1);
                     let outcome = GigOutcome::from_ratio(self.gig_ratio(*idx, gig_def) * roll);
                     let artist = &mut self.artists[*idx];
+                    let (rec, pop) = (artist.stats.recognition, artist.stats.popularity);
                     let pay = scheduling::complete_gig(artist, gig_def, outcome);
                     // The agency keeps its commission; the rest is the artist's.
                     let cut = company_cut(pay, artist.commission_rate);
                     self.company.earn(Money(cut));
+                    // The gig's last day carries its result.
+                    if let Some(week) = self.week_log.iter_mut().find(|w| w.artist == artist.id) {
+                        week.gig_outcome = Some(outcome);
+                        if let Some(last) = week.days.last_mut() {
+                            last.result = match outcome {
+                                GigOutcome::Great => DayResult::Great,
+                                GigOutcome::Failure => DayResult::Fail,
+                                _ => DayResult::Good,
+                            };
+                            last.deltas = vec![
+                                Delta::Money(cut),
+                                Delta::Recognition(artist.stats.recognition - rec),
+                                Delta::Popularity(artist.stats.popularity - pop),
+                            ];
+                        }
+                    }
                     // Track completed gig category (failed gigs don't count)
                     if outcome != GigOutcome::Failure {
                         self.completed_gig_categories
@@ -762,6 +1042,11 @@ impl GameState {
             });
             self.pending_gigs = pending;
         }
+
+        // Hand the finished week's logs to the presentation, in roster order.
+        let mut logs = std::mem::take(&mut self.week_log);
+        logs.sort_by_key(|w| self.artists.iter().position(|a| a.id == w.artist));
+        self.last_week = logs;
 
         // Aging, popularity decay, activity reset
         for artist in &mut self.artists {
@@ -909,9 +1194,87 @@ impl GameState {
             self.queue_ending_script();
         }
 
+        if self.phase == GamePhase::MainGame {
+            self.queue_contract_renewals();
+        }
         if self.phase != GamePhase::GameOver {
             self.queue_week_start_scripts();
         }
+    }
+
+    /// Absolute week the artist's contract runs out.
+    pub fn contract_end(&self, artist: &Artist) -> u32 {
+        if artist.contract_until == 0 {
+            artist.signed_week + self.settings.contract_weeks
+        } else {
+            artist.contract_until
+        }
+    }
+
+    fn queue_contract_renewals(&mut self) {
+        let now = self.calendar.total_weeks_elapsed;
+        let due: Vec<ArtistId> = self
+            .artists
+            .iter()
+            .filter(|a| now >= self.contract_end(a) && !self.pending_renewals.contains(&a.id))
+            .map(|a| a.id)
+            .collect();
+        for id in due {
+            if let Some(a) = self.artists.iter().find(|a| a.id == id) {
+                self.log(format!("[合約] {}的合約到期了，需要談續約。", a.name));
+            }
+            self.pending_renewals.push(id);
+        }
+    }
+
+    fn renew_contract(&mut self, id: ArtistId, accept_demand: bool) {
+        if !self.pending_renewals.contains(&id) {
+            return;
+        }
+        let until = self.calendar.total_weeks_elapsed + self.settings.contract_weeks;
+        let Some(artist) = self.artists.iter_mut().find(|a| a.id == id) else {
+            return;
+        };
+        if accept_demand {
+            artist.commission_rate = recruitment::renewal_demand(artist);
+            artist.traits.confidence = (artist.traits.confidence + 3).clamp(0, 100);
+        } else {
+            artist.traits.rebellion = (artist.traits.rebellion + 10).clamp(0, 100);
+            artist.stats.stress = (artist.stats.stress + 5).clamp(0, 100);
+        }
+        artist.contract_until = until;
+        let line = format!(
+            "[合約] {}續約一年，抽成 {:.0}%。",
+            artist.name,
+            artist.commission_rate * 100.0
+        );
+        self.pending_renewals.retain(|a| *a != id);
+        self.log(line);
+    }
+
+    fn release_artist(&mut self, id: ArtistId) {
+        if !self.pending_renewals.contains(&id) {
+            return;
+        }
+        self.pending_renewals.retain(|a| *a != id);
+        let Some(idx) = self.artists.iter().position(|a| a.id == id) else {
+            return;
+        };
+        let artist = self.artists.remove(idx);
+        // Index-based bookkeeping shifts down past the removed artist.
+        self.pending_gigs.retain(|(i, _)| *i != idx);
+        for (i, _) in &mut self.pending_gigs {
+            if *i > idx {
+                *i -= 1;
+            }
+        }
+        self.active_crises.retain(|(i, _)| *i != idx);
+        for (i, _) in &mut self.active_crises {
+            if *i > idx {
+                *i -= 1;
+            }
+        }
+        self.log(format!("[合約] {}離開了公司。", artist.name));
     }
 }
 
@@ -930,7 +1293,6 @@ mod tests {
     use crate::office::OfficeUpgradeDef;
     use crate::persona::{ImageTag, ImageTags, PersonalitySpectrums};
     use crate::recruitment::ArtistProspect;
-    use crate::stats::RecognitionTier;
     use crate::training::{PrimaryAttribute, SkillTarget, TrainingDef, TrainingTier};
     use crate::types::{ArtistId, AwardId, CrisisId, GigId, JobId, TrainingId};
 
@@ -938,6 +1300,7 @@ mod tests {
     fn default_game() -> GameState {
         GameState::new(Settings {
             base_weekly_upkeep: 0,
+            daily_rolls: false,
             ..Settings::default()
         })
     }
@@ -1116,6 +1479,109 @@ mod tests {
         // Pay: base 50000, popularity was 48 at completion → modifier 1.0+(48-50)/200=0.99 → 49500;
         // the agency keeps its 30% commission.
         assert_eq!(game.company.balance, Money(1_000_000 + 14_850));
+    }
+
+    #[test]
+    fn gigs_and_jobs_above_the_artists_tier_are_refused() {
+        let mut game = default_game();
+        game.artists.push(make_artist_with_popularity(0)); // Unknown
+        game.process_command(GameCommand::AssignGig {
+            artist_index: 0,
+            gig: GigDef {
+                required_recognition_tier: RecognitionTier::Rising,
+                ..sample_gig()
+            },
+        });
+        assert!(game.pending_gigs.is_empty());
+        let job = JobDef {
+            required_recognition_tier: RecognitionTier::Newcomer,
+            ..sample_job()
+        };
+        game.process_command(GameCommand::AssignJob {
+            artist_index: 0,
+            job,
+        });
+        assert_eq!(game.artists[0].current_activity, Activity::Idle);
+        assert_eq!(game.company.balance, Money(1_000_000));
+    }
+
+    fn game_with_contract(weeks: u32) -> GameState {
+        let mut game = GameState::new(Settings {
+            base_weekly_upkeep: 0,
+            daily_rolls: false,
+            contract_weeks: weeks,
+            ..Settings::default()
+        });
+        game.artists.push(make_artist_with_popularity(0));
+        game.artists[0].commission_rate = 0.30;
+        game
+    }
+
+    #[test]
+    fn contract_runs_out_and_waits_for_renewal() {
+        let mut game = game_with_contract(2);
+        game.process_command(GameCommand::AdvanceWeek);
+        assert!(game.pending_renewals.is_empty());
+        game.process_command(GameCommand::AdvanceWeek);
+        assert_eq!(game.pending_renewals, vec![ArtistId(1)]);
+        // Still pending a week later, but not listed twice.
+        game.process_command(GameCommand::AdvanceWeek);
+        assert_eq!(game.pending_renewals, vec![ArtistId(1)]);
+    }
+
+    #[test]
+    fn renewal_on_the_artists_terms_lowers_the_commission() {
+        let mut game = game_with_contract(1);
+        game.artists[0].stats.recognition = 6_000; // Star: -0.10
+        game.artists[0].traits.rebellion = 70; // rebellious: -0.05
+        game.process_command(GameCommand::AdvanceWeek);
+        game.process_command(GameCommand::RenewContract {
+            artist: ArtistId(1),
+            accept_demand: true,
+        });
+        assert!(game.pending_renewals.is_empty());
+        assert!((game.artists[0].commission_rate - 0.15).abs() < 1e-6);
+        assert_eq!(game.contract_end(&game.artists[0]), 2);
+    }
+
+    #[test]
+    fn keeping_the_old_terms_upsets_the_artist() {
+        let mut game = game_with_contract(1);
+        let rebellion = game.artists[0].traits.rebellion;
+        game.process_command(GameCommand::AdvanceWeek);
+        game.process_command(GameCommand::RenewContract {
+            artist: ArtistId(1),
+            accept_demand: false,
+        });
+        assert!((game.artists[0].commission_rate - 0.30).abs() < 1e-6);
+        assert_eq!(game.artists[0].traits.rebellion, rebellion + 10);
+        assert!(game.pending_renewals.is_empty());
+    }
+
+    #[test]
+    fn released_artist_leaves_and_indices_shift() {
+        let mut game = game_with_contract(1);
+        let mut second = make_artist_with_popularity(0);
+        second.id = ArtistId(2);
+        second.contract_until = 99;
+        game.artists.push(second);
+        game.process_command(GameCommand::AdvanceWeek);
+        assert_eq!(game.pending_renewals, vec![ArtistId(1)]);
+        game.pending_gigs.push((0, sample_gig()));
+        game.pending_gigs.push((1, sample_gig()));
+        // Only artists whose contract ran out can be released.
+        game.process_command(GameCommand::ReleaseArtist {
+            artist: ArtistId(2),
+        });
+        assert_eq!(game.artists.len(), 2);
+        game.process_command(GameCommand::ReleaseArtist {
+            artist: ArtistId(1),
+        });
+        assert_eq!(game.artists.len(), 1);
+        assert_eq!(game.artists[0].id, ArtistId(2));
+        assert_eq!(game.pending_gigs.len(), 1);
+        assert_eq!(game.pending_gigs[0].0, 0);
+        assert!(game.pending_renewals.is_empty());
     }
 
     #[test]
@@ -1709,7 +2175,6 @@ mod tests {
     #[test]
     fn photo_shoot_grows_outfit_tags_and_popularity() {
         use crate::leisure::PhotoShootDef;
-        use crate::stats::RecognitionTier;
         use crate::types::PhotoShootId;
         let mut game = default_game();
         game.artists.push(make_artist_with_popularity(20));
@@ -1800,6 +2265,113 @@ mod tests {
         );
     }
 
+    fn two_artists() -> GameState {
+        let mut game = default_game();
+        for (id, name, rec) in [(1, "甲", 0), (2, "乙", 3_000)] {
+            let mut a = make_artist_with_popularity(20);
+            a.id = ArtistId(id);
+            a.name = name.to_string();
+            a.stats.recognition = rec;
+            game.artists.push(a);
+        }
+        game
+    }
+
+    #[test]
+    fn any_artist_event_casts_a_matching_artist_once() {
+        let mut game = two_artists();
+        let mut ev = script(
+            700,
+            ScriptTrigger::WeekStart,
+            vec![ScriptCondition::SubjectAtLeast(Stat::Recognition, 2_000)],
+        );
+        ev.any_artist = true;
+        ev.nodes[0].text = "{name}被粉絲認出來了".to_string();
+        game.script_catalog = vec![ev];
+        game.queue_week_start_scripts();
+        assert_eq!(game.script_queue, vec![ScriptId(700)]);
+        assert_eq!(game.script_subject(ScriptId(700)), Some(ArtistId(2)));
+        assert_eq!(
+            game.script_text(ScriptId(700), "{name}被粉絲認出來了"),
+            "乙被粉絲認出來了"
+        );
+
+        game.process_command(GameCommand::ChooseDialogue {
+            script_id: ScriptId(700),
+            node_id: 0,
+            choice: 0,
+        });
+        assert_eq!(game.artists[1].stats.stress, 10);
+        assert_eq!(game.artists[0].stats.stress, 0);
+        game.process_command(GameCommand::FinishScript {
+            script_id: ScriptId(700),
+        });
+        assert!(game.script_cast.is_empty());
+
+        // Once per artist: 乙 has seen it, 甲 does not qualify.
+        game.queue_week_start_scripts();
+        assert!(game.script_queue.is_empty());
+        game.artists[0].stats.recognition = 2_500;
+        game.queue_week_start_scripts();
+        assert_eq!(game.script_subject(ScriptId(700)), Some(ArtistId(1)));
+    }
+
+    #[test]
+    fn repeatable_event_waits_for_cooldown() {
+        let mut game = two_artists();
+        let mut ev = script(701, ScriptTrigger::WeekStart, vec![]);
+        ev.any_artist = true;
+        ev.repeatable = true;
+        ev.cooldown_weeks = 3;
+        game.script_catalog = vec![ev];
+        game.queue_week_start_scripts();
+        game.process_command(GameCommand::FinishScript {
+            script_id: ScriptId(701),
+        });
+        game.calendar.total_weeks_elapsed += 2;
+        game.queue_week_start_scripts();
+        assert!(game.script_queue.is_empty());
+        game.calendar.total_weeks_elapsed += 1;
+        game.queue_week_start_scripts();
+        assert_eq!(game.script_queue, vec![ScriptId(701)]);
+    }
+
+    #[test]
+    fn month_condition_and_event_effects() {
+        let mut game = two_artists();
+        assert!(game.condition_holds(&ScriptCondition::MonthBetween(1, 2)));
+        assert!(!game.condition_holds(&ScriptCondition::MonthBetween(7, 9)));
+
+        let mut ev = script(800, ScriptTrigger::WeekStart, vec![]);
+        ev.subject = Some(ArtistId(1));
+        ev.nodes[0].choices[0].effects = vec![
+            ScriptEffect::ChangeSkill(SkillTarget::Vocal, 50),
+            ScriptEffect::ChangeAttribute(PrimaryAttribute::Charm, 5),
+            ScriptEffect::ChangeConfidence(10),
+            ScriptEffect::ChangeRebellion(-10),
+            ScriptEffect::Disappear(2),
+        ];
+        game.script_catalog = vec![ev];
+        game.queue_week_start_scripts();
+        game.process_command(GameCommand::ChooseDialogue {
+            script_id: ScriptId(800),
+            node_id: 0,
+            choice: 0,
+        });
+        let a = &game.artists[0];
+        assert_eq!(a.skills.vocal, 50);
+        assert_eq!(a.base_attributes.charm, 55);
+        assert_eq!(a.traits.confidence, 60);
+        assert_eq!(a.traits.rebellion, 20);
+        assert_eq!(a.current_activity, Activity::Missing);
+        // Missing artists cannot be scheduled until they are back.
+        game.process_command(GameCommand::AssignRest { artist_index: 0 });
+        assert_eq!(game.artists[0].current_activity, Activity::Missing);
+        game.process_command(GameCommand::AdvanceWeek);
+        game.process_command(GameCommand::AdvanceWeek);
+        assert_eq!(game.artists[0].current_activity, Activity::Idle);
+    }
+
     fn script(id: u32, trigger: ScriptTrigger, conditions: Vec<ScriptCondition>) -> ScriptDef {
         ScriptDef {
             id: ScriptId(id),
@@ -1825,6 +2397,9 @@ mod tests {
             subject: Some(ArtistId(1)),
             repeatable: false,
             priority: 0,
+            any_artist: false,
+            cg: None,
+            cooldown_weeks: 0,
         }
     }
 
@@ -1918,15 +2493,37 @@ mod tests {
             gig_of(1, GigCategory::FilmTv),
             gig_of(2, GigCategory::FilmTv),
             gig_of(3, GigCategory::FilmTv),
-            gig_of(4, GigCategory::Variety),
-            gig_of(5, GigCategory::Music),
+            gig_of(4, GigCategory::FilmTv),
+            gig_of(5, GigCategory::Variety),
+            gig_of(6, GigCategory::Music),
         ];
         game.refresh_gig_board();
-        assert_eq!(game.gig_board.len(), 4); // 2 FilmTv + 1 Variety + 1 Music
+        assert_eq!(game.gig_board.len(), 5); // 3 FilmTv + 1 Variety + 1 Music
         let at_tv = game.gigs_at(LocationId(1));
-        assert_eq!(at_tv.len(), 3);
+        assert_eq!(at_tv.len(), 4);
         assert!(at_tv.iter().all(|g| g.category != GigCategory::Music));
         assert!(game.gigs_at(LocationId(99)).is_empty());
+    }
+
+    #[test]
+    fn gig_board_only_reaches_one_tier_above_the_roster() {
+        let mut game = default_game();
+        game.artists.push(make_artist_with_popularity(0)); // Unknown
+        game.gig_catalog = vec![
+            GigDef {
+                required_recognition_tier: RecognitionTier::Newcomer,
+                ..gig_of(1, GigCategory::Music)
+            },
+            GigDef {
+                required_recognition_tier: RecognitionTier::Star,
+                ..gig_of(2, GigCategory::Music)
+            },
+        ];
+        game.refresh_gig_board();
+        assert_eq!(game.gig_board, vec![GigId(1)]);
+        game.artists[0].stats.recognition = 3_000; // Established
+        game.refresh_gig_board();
+        assert_eq!(game.gig_board.len(), 2);
     }
 
     #[test]

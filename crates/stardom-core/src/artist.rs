@@ -23,6 +23,10 @@ pub struct Artist {
     /// `calendar.total_weeks_elapsed` at signing (0 for the starting artist).
     #[serde(default)]
     pub signed_week: u32,
+    /// Absolute week the contract runs out (0 = `signed_week` + the
+    /// settings' contract length; see `GameState::contract_end`).
+    #[serde(default)]
+    pub contract_until: u32,
 }
 
 impl Artist {
@@ -43,6 +47,7 @@ impl Artist {
             equipped_outfit: None,
             commission_rate: 0.30,
             signed_week: 0,
+            contract_until: 0,
         }
     }
 

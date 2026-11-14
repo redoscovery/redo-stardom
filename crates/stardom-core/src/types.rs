@@ -50,6 +50,8 @@ pub enum Activity {
     Rest,
     PhotoShoot,
     Travel,
+    /// Out of reach after a story event (see `ScriptEffect::Disappear`).
+    Missing,
     Idle,
 }
 

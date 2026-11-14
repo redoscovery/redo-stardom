@@ -104,6 +104,9 @@ mod tests {
             subject: None,
             repeatable: false,
             priority: 0,
+            any_artist: false,
+            cg: None,
+            cooldown_weeks: 0,
         }];
         game.script_queue = vec![ScriptId(201)];
         game.seen_scripts = vec![ScriptId(400)];

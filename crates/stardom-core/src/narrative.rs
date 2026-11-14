@@ -1,4 +1,5 @@
 use crate::persona::ImageTag;
+use crate::training::{PrimaryAttribute, SkillTarget};
 use crate::types::{ArtistId, LocationId};
 use serde::{Deserialize, Serialize};
 
@@ -44,6 +45,32 @@ pub enum ScriptCondition {
     /// This artist has won at least one award.
     AwardWonBy(ArtistId),
     RecognitionAtLeast(ArtistId, i64),
+    /// The approximate month (1..=12) is within this inclusive range.
+    MonthBetween(u32, u32),
+    /// The script's subject has at least this much of a stat.
+    SubjectAtLeast(Stat, i64),
+    /// The script's subject has at most this much of a stat.
+    SubjectAtMost(Stat, i64),
+}
+
+impl ScriptCondition {
+    /// Conditions about the script's subject; checked per candidate artist.
+    pub fn is_about_subject(&self) -> bool {
+        matches!(self, Self::SubjectAtLeast(..) | Self::SubjectAtMost(..))
+    }
+}
+
+/// An artist number that subject conditions can test.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Stat {
+    Recognition,
+    Popularity,
+    Stress,
+    Reputation,
+    Confidence,
+    Rebellion,
+    Attribute(PrimaryAttribute),
+    Skill(SkillTarget),
 }
 
 impl ScriptTrigger {
@@ -63,6 +90,12 @@ pub enum ScriptEffect {
     ChangeRecognition(i64),
     AddMoney(i64),
     ChangeImage(ImageTag, i32),
+    ChangeSkill(SkillTarget, i32),
+    ChangeAttribute(PrimaryAttribute, i32),
+    ChangeConfidence(i32),
+    ChangeRebellion(i32),
+    /// The artist cannot be reached for this many weeks (no activities).
+    Disappear(u32),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -98,6 +131,17 @@ pub struct ScriptDef {
     /// Higher plays first.
     #[serde(default)]
     pub priority: i32,
+    /// Cast any signed, free artist who meets the subject conditions as the
+    /// subject; `{name}` in speakers, text and choices becomes their name.
+    /// Without `repeatable`, plays at most once per artist.
+    #[serde(default)]
+    pub any_artist: bool,
+    /// Event picture shown during the script (`assets/sprites/events/<cg>.png`).
+    #[serde(default)]
+    pub cg: Option<String>,
+    /// Weeks before a repeatable script may play again.
+    #[serde(default)]
+    pub cooldown_weeks: u32,
 }
 
 impl ScriptDef {
@@ -207,6 +251,9 @@ mod tests {
             subject: None,
             repeatable: false,
             priority: 0,
+            any_artist: false,
+            cg: None,
+            cooldown_weeks: 0,
         }
     }
 

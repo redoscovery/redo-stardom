@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
+use crate::artist::Artist;
 use crate::data_loader::ArtistDefinition;
+use crate::stats::RecognitionTier;
 
 const MIN_COMMISSION: f32 = 0.15;
 const MAX_COMMISSION: f32 = 0.50;
@@ -35,6 +37,26 @@ impl ArtistProspect {
 
 pub fn negotiate_commission(base: f32, adjustment_pct: i32) -> f32 {
     (base + adjustment_pct as f32 / 100.0).clamp(MIN_COMMISSION, MAX_COMMISSION)
+}
+
+/// Lowest commission an artist will settle for at renewal.
+const MIN_RENEWAL_COMMISSION: f32 = 0.10;
+
+/// The commission an artist asks for when the contract runs out: the more
+/// famous (and the more rebellious), the smaller the agency's cut.
+pub fn renewal_demand(artist: &Artist) -> f32 {
+    let tier_cut = match artist.stats.recognition_tier() {
+        RecognitionTier::Unknown | RecognitionTier::Newcomer => 0.0,
+        RecognitionTier::Rising | RecognitionTier::Established => 0.05,
+        RecognitionTier::Star | RecognitionTier::Superstar => 0.10,
+    };
+    let rebel_cut = if artist.traits.rebellion >= 60 {
+        0.05
+    } else {
+        0.0
+    };
+    let demand = (artist.commission_rate - tier_cut - rebel_cut).max(MIN_RENEWAL_COMMISSION);
+    (demand * 100.0).round() / 100.0
 }
 
 #[cfg(test)]

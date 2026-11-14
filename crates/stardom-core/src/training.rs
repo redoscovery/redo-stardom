@@ -31,6 +31,15 @@ impl PrimaryAttribute {
             Self::Charm => attrs.charm,
         }
     }
+
+    pub fn value_mut<'a>(&self, attrs: &'a mut BaseAttributes) -> &'a mut i32 {
+        match self {
+            Self::Stamina => &mut attrs.stamina,
+            Self::Intellect => &mut attrs.intellect,
+            Self::Empathy => &mut attrs.empathy,
+            Self::Charm => &mut attrs.charm,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

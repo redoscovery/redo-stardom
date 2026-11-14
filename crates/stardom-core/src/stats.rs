@@ -21,6 +21,17 @@ impl RecognitionTier {
             _ => Self::Superstar,
         }
     }
+
+    /// The tier above (Superstar stays Superstar).
+    pub fn next(self) -> Self {
+        match self {
+            Self::Unknown => Self::Newcomer,
+            Self::Newcomer => Self::Rising,
+            Self::Rising => Self::Established,
+            Self::Established => Self::Star,
+            Self::Star | Self::Superstar => Self::Superstar,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
