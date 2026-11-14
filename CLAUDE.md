@@ -103,7 +103,7 @@ data/
 ├── offices/         # OfficeUpgradeDef (3 tiers)
 ├── outfits/         # OutfitDef (10 outfits)
 ├── photoshoots/     # PhotoShootDef (5 photo shoots)
-├── scripts/         # Vec<ScriptDef> per file (story_*.ron: 4 artist arcs, misc, business locations, endings, epilogues; events_*.ron: random/personal events)
+├── scripts/         # Vec<ScriptDef> per file (story_*.ron: 6 artist arcs, misc, business locations, endings, epilogues; events_*.ron: random/personal events)
 ├── training/        # TrainingDef (6 trainings, one per skill)
 └── trips/           # TripDef (5 trips)
 ```
@@ -118,7 +118,7 @@ data/
 ## Testing
 
 ```bash
-cargo test --workspace          # 188 tests
+cargo test --workspace          # 190 tests
 cargo test -p stardom-core      # 只跑 core（不必編 Bevy，快很多）
 cargo test -p stardom-core daily::           # 跑單一模組
 cargo test -p stardom-core contract_runs_out_and_waits_for_renewal  # 跑單一測試

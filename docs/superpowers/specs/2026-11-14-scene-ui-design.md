@@ -235,12 +235,12 @@ Artist { #[serde(default)] signed_week: u32 } // SignArtist 時設為 total_week
 | 地點背景 | `backgrounds/location-<slug>.png` | 7 |
 | 桌面道具 | `ui/prop-calendar.png`、`ui/prop-ledger.png`、`ui/prop-keys-<tier>.png` | 6 |
 | 秘書 | `characters/secretary-sheet.png` | 1 |
-| 藝人坐姿 | `characters/<slug>-seated.png`（4 列 × 2 格） | 4 |
-| 立繪 | `characters/<slug>-portrait.png` | 9 |
+| 藝人坐姿 | `characters/<slug>-seated.png`（4 列 × 2 格） | 6 |
+| 立繪 | `characters/<slug>-portrait.png` | 11 |
 | 事件圖 | `events/event-<名稱>.png`（320×240） | 6 |
 | 活動場景 | `events/act-<名稱>.png`（320×240，無人物；打工可用 `JobDef.scene` 指定自己的場景） | 20 |
 
-角色 slug：`lin-menghua`、`tanaka-yuki`、`lin-meilin`、`chen-ruike`、`secretary`、`host-tv`、`host-record`、`host-ad`、`host-boutique`。
+角色 slug：`lin-menghua`、`tanaka-yuki`、`lin-meilin`、`chen-ruike`、`su-zhiqing`、`gao-zixiang`、`secretary`、`host-tv`、`host-record`、`host-ad`、`host-boutique`。
 
 ## 8. 不做的事
 
