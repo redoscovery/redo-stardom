@@ -118,7 +118,7 @@ data/
 ## Testing
 
 ```bash
-cargo test --workspace          # 190 tests
+cargo test --workspace          # 192 tests
 cargo test -p stardom-core      # 只跑 core（不必編 Bevy，快很多）
 cargo test -p stardom-core daily::           # 跑單一模組
 cargo test -p stardom-core contract_runs_out_and_waits_for_renewal  # 跑單一測試
