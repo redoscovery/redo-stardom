@@ -49,6 +49,11 @@ impl MiniGameKind {
         MiniGameKind::Dash,
     ];
 
+    /// The game with this [`slug`](Self::slug).
+    pub fn from_slug(slug: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.slug() == slug)
+    }
+
     /// Short English name for file names (screenshots, music).
     pub fn slug(self) -> &'static str {
         match self {
@@ -1144,6 +1149,14 @@ mod tests {
                 "{kind:?}"
             );
         }
+    }
+
+    #[test]
+    fn slugs_round_trip() {
+        for kind in MiniGameKind::ALL {
+            assert_eq!(MiniGameKind::from_slug(kind.slug()), Some(kind));
+        }
+        assert_eq!(MiniGameKind::from_slug("tetris"), None);
     }
 
     #[test]

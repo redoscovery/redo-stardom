@@ -123,7 +123,7 @@ data/
 ## Testing
 
 ```bash
-cargo test --workspace          # 222 tests
+cargo test --workspace          # 224 tests
 cargo test -p stardom-core      # 只跑 core（不必編 Bevy，快很多）
 cargo test -p stardom-core daily::           # 跑單一模組
 cargo test -p stardom-core contract_runs_out_and_waits_for_renewal  # 跑單一測試
@@ -133,6 +133,8 @@ cargo run -p redo-stardom       # 啟動遊戲（必須在 repo 根目錄執行�
 cargo run -p stardom-editor     # 資料編輯器（同樣在 repo 根目錄執行）
 env STARDOM_EDITOR_SHOTS=<dir> cargo run -p stardom-editor  # 編輯器開幾個檔各存一張 .ppm 截圖後結束（用 magick 轉 png）
 env REDO_STARDOM_SHOTS=<dir> cargo run -p redo-stardom  # 自動巡覽各畫面並存截圖後結束
+env REDO_STARDOM_MINIGAME=all cargo run -p redo-stardom  # 跳過主選單直接反覆玩小遊戲（或 rhythm,press 等 slug；可加 REDO_STARDOM_EASE=0..1、REDO_STARDOM_ARTIST=田中雪），不影響存檔
+env REDO_STARDOM_MUTE=1 cargo run -p redo-stardom       # 這次執行關掉音效與音樂（不寫入設定）
 cargo run -p stardom-core --example balance --release [局數]  # 三年平衡模擬（策略 × 單人/滿編）
 ```
 

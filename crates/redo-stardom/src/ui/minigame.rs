@@ -85,6 +85,9 @@ pub struct MiniGameRun {
     clock: f64,
     /// The last key that counted, and when (for the artist's reaction).
     last: Option<(Key, f64)>,
+    /// Practice mode (`REDO_STARDOM_MINIGAME`): scores are thrown away and
+    /// the games start over instead of running the week.
+    practice: bool,
 }
 
 const INTRO: f64 = 1.6;
@@ -101,6 +104,15 @@ impl MiniGameRun {
             scores: vec![],
             clock: 0.0,
             last: None,
+            practice: false,
+        })
+    }
+
+    /// The same games over and over, without touching the game state.
+    pub fn practice(stages: Vec<Stage>) -> Option<Self> {
+        Self::new(stages).map(|run| Self {
+            practice: true,
+            ..run
         })
     }
 
@@ -118,6 +130,7 @@ impl MiniGameRun {
             scores: vec![],
             clock: 3.0,
             last: None,
+            practice: false,
         }
     }
 
@@ -531,8 +544,13 @@ pub fn minigame_ui(
             .order(egui::Order::Tooltip)
             .fixed_pos(egui::pos2(bar.right() - 124.0, bar.top() + 6.0))
             .show(ctx, |ui| {
-                if widgets::game_button(ui, "交給藝人", NAVY_LIGHT, true)
-                    .on_hover_text("不玩這場，照藝人的實力自動判定")
+                let (label, hint) = if run.practice {
+                    ("跳過", "換下一個小遊戲")
+                } else {
+                    ("交給藝人", "不玩這場，照藝人的實力自動判定")
+                };
+                if widgets::game_button(ui, label, NAVY_LIGHT, true)
+                    .on_hover_text(hint)
                     .clicked()
                 {
                     finished = !run.next(None);
@@ -540,7 +558,12 @@ pub fn minigame_ui(
             });
     }
 
-    if finished {
+    if finished && run.practice {
+        let stages = run.stages.clone();
+        if let Some(again) = MiniGameRun::practice(stages) {
+            *run = again;
+        }
+    } else if finished {
         for (artist, kind, score) in std::mem::take(&mut run.scores) {
             game.command(GameCommand::PerformGig {
                 artist,

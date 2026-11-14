@@ -8,6 +8,7 @@ mod data_loading;
 mod dev_capture;
 mod game_bridge;
 mod glyphs;
+mod practice;
 mod prefs;
 mod scene;
 mod states;
@@ -43,6 +44,7 @@ fn main() {
         .add_plugins(scene::ScenePlugin)
         .add_plugins(ui::UiPlugin)
         .add_plugins(dev_capture::DevCapturePlugin)
+        .add_plugins(practice::PracticePlugin)
         .add_systems(Startup, (setup_camera, audio::load_sfx, bgm::scan_bgm))
         .add_systems(
             Update,

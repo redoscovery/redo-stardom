@@ -59,11 +59,17 @@ impl Default for Preferences {
 
 impl Preferences {
     /// Read the preferences file; missing or invalid means defaults.
+    /// `REDO_STARDOM_MUTE` turns sound and music off for this run (not saved).
     pub fn load() -> Self {
-        std::fs::read_to_string(PATH)
+        let mut prefs: Self = std::fs::read_to_string(PATH)
             .ok()
             .and_then(|s| toml::from_str(&s).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if std::env::var_os("REDO_STARDOM_MUTE").is_some() {
+            prefs.sound = false;
+            prefs.music = false;
+        }
+        prefs
     }
 
     pub fn save(&self) {
