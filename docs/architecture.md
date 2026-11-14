@@ -13,19 +13,23 @@
 │  │ App setup│ │ AppState │ │ GameWorld  │              │
 │  └──────────┘ └──────────┘ └─────┬──────┘              │
 │                                   │                     │
-│  ┌── ui/ ─────────────────────────┼───────────────┐    │
-│  │ hud        → TopPanel          │               │    │
-│  │ game_log   → BottomPanel       │               │    │
-│  │ dashboard  → SidePanel(left)   │               │    │
-│  │ central_tabs → CentralPanel    │               │    │
-│  │   tab 0: Artist Detail         │               │    │
-│  │   tab 1: Gig Market            │               │    │
-│  │   tab 2: Shop                  │               │    │
-│  │   tab 3: Recruitment           │               │    │
+│  ┌── scene/ ──────────────────────┼───────────────┐    │
+│  │ 512×384 sprite canvas (2×)     │               │    │
+│  │ CurrentScene: Office/Map/Location              │    │
+│  │ layout.rs → assets/scenes/*.ron (hotspots)     │    │
+│  └────────────────────────────────────────────────┘    │
+│  ┌── ui/ (egui overlays) ─────────┼───────────────┐    │
+│  │ office     → desk hotspots, artist/ledger/secretary windows │
+│  │ city_map   → location hotspots, day banner     │    │
+│  │ avg        → dialogue box, location menu       │    │
+│  │ panels     → artist / gig / shop / recruit     │    │
+│  │ advance    → execute_week()                    │    │
 │  │ events     → Crisis Modal      │               │    │
 │  │ week_report → Report Modal     │               │    │
 │  │ week_plan  → WeekPlan Resource │               │    │
 │  │ display    → Chinese text helpers              │    │
+│  │ theme      → palette, egui style, frames       │    │
+│  │ widgets    → icons, meters, radar, portraits   │    │
 │  └────────────────────────────────────────────────┘    │
 │                         │                               │
 │                    GameCommand                          │
@@ -53,7 +57,8 @@
 │  │ training.rs   TrainingDef, efficiency formula  │     │
 │  │ job.rs        JobDef, tier-gated availability  │     │
 │  │ gig.rs        GigDef, success score, pay calc  │     │
-│  │ gig_pool.rs   Bi-weekly rotation pool          │     │
+│  │ location.rs   LocationDef, services, host      │     │
+│  │ gig_pool.rs   (unused; replaced by gig_board)  │     │
 │  │ scheduling.rs Apply effects to artists         │     │
 │  └────────────────────────────────────────────────┘    │
 │                                                         │
@@ -77,7 +82,7 @@
 
 ┌─ Data Files (data/) ────────────────────────────────────┐
 │ artists/   training/   jobs/   gigs/   awards/          │
-│ crises/    offices/    outfits/   scripts/              │
+│ crises/    offices/    outfits/   scripts/   locations/ │
 │ All RON format, loaded at game start                    │
 └─────────────────────────────────────────────────────────┘
 ```
@@ -116,7 +121,9 @@
 ## Game Loop (Per Week)
 
 ```
-Player assigns activities (WeekPlan)
+Player assigns activities (WeekPlan) in the office
+and spends up to 7 days visiting locations
+(VisitLocation → Visit scripts, gigs, shop, scouting)
          │
          ▼
     ┌─────────────┐
@@ -135,11 +142,12 @@ Player assigns activities (WeekPlan)
     │   ├── Popularity decay (base + inactivity)
     │   ├── Reset non-locked activities to Idle
     │   ├── Deduct office upkeep
-    │   ├── Gig pool rotation (odd weeks)
+    │   ├── Reset manager day, refresh gig_board (odd weeks)
     │   ├── Crisis random trigger (per artist)
     │   ├── Award ceremony (by month)
     │   ├── Bankruptcy check
-    │   └── Phase transition check
+    │   ├── Phase transition check
+    │   └── Queue WeekStart scripts
     ├── Diff before/after → WeekReport
     └── Show report modal → player clicks "確定"
 ```

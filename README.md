@@ -20,9 +20,13 @@
 
 ## 狀態
 
-🚧 早期設計階段 — 目前正在進行遊戲設計規格的制定，尚未開始實作。
+🚧 可玩原型 — 辦公室、城市地圖與地點對話已經能玩一輪完整的週循環，部分美術仍是暫代版本。
 
-設計文件請參閱 [`docs/`](docs/superpowers/specs/) 目錄。
+```bash
+cargo run -p redo-stardom   # 在 repo 根目錄執行
+```
+
+設計文件請參閱 [`docs/superpowers/specs/`](docs/superpowers/specs/)，畫面演進見 [`docs/screenshots/`](docs/screenshots/)。
 
 ## 聲明
 
