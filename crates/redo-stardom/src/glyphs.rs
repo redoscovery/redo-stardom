@@ -1,6 +1,6 @@
 //! The pixel font covers about 92% of Big5, so text can silently show as
-//! boxes. This test checks every string in the game data and the UI code
-//! against the embedded font.
+//! boxes. This test checks every string in the game data, the UI code and
+//! the core (mini-game questions, log lines) against the embedded font.
 
 #[cfg(test)]
 mod tests {
@@ -51,6 +51,8 @@ mod tests {
         let mut paths = vec![root.join("assets/scenes/characters.ron")];
         files(&root.join("data"), "ron", &mut paths);
         files(&root.join("crates/redo-stardom/src"), "rs", &mut paths);
+        // core text shown in game (mini-game questions, log lines)
+        files(&root.join("crates/stardom-core/src"), "rs", &mut paths);
         assert!(paths.len() > 20);
 
         let mut missing: BTreeMap<char, Vec<String>> = BTreeMap::new();

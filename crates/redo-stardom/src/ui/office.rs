@@ -15,7 +15,7 @@ use crate::scene::{CurrentScene, Layouts, Rect4, SCALE, Secretary, seat_pose};
 use super::advance::start_week;
 use super::display::office_tier_text;
 use super::ending::EndingCard;
-use super::minigame::{MiniGameRun, finishing_stages};
+use super::minigame::{MiniGameRun, finishing_stages, seed};
 use super::panels;
 use super::theme::{self, *};
 use super::week_plan::WeekPlan;
@@ -519,7 +519,7 @@ pub fn office_ui(
     if advance {
         // Gigs wrapping up this week are played as mini-games first.
         let stages = if prefs.minigames {
-            finishing_stages(&game.0, &plan)
+            finishing_stages(&game.0, &plan, seed(0))
         } else {
             vec![]
         };

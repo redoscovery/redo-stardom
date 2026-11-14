@@ -39,7 +39,12 @@ impl Plugin for UiPlugin {
         app.add_systems(OnEnter(AppState::InGame), reset_session);
         app.add_systems(
             Update,
-            (register_portraits, alias_stage_names, register_event_cgs),
+            (
+                register_portraits,
+                alias_stage_names,
+                register_event_cgs,
+                minigame::register_minigame_art,
+            ),
         );
 
         // InGame overlays on top of the pixel scene. Each system returns early

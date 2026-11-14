@@ -74,12 +74,26 @@ fn visit(game: &mut GameWorld, scene: &mut CurrentScene, slug: &str, meet: Optio
     }
 }
 
+fn kind_slug(kind: MiniGameKind) -> &'static str {
+    match kind {
+        MiniGameKind::Rhythm => "rhythm",
+        MiniGameKind::Buzzer => "buzzer",
+        MiniGameKind::Pose => "pose",
+        MiniGameKind::Mark => "mark",
+        MiniGameKind::Autograph => "autograph",
+        MiniGameKind::Press => "press",
+        MiniGameKind::Dodge => "dodge",
+        MiniGameKind::Dash => "dash",
+    }
+}
+
 /// A made-up finishing gig for the first artist.
 fn demo_stage(game: &Option<ResMut<GameWorld>>, kind: MiniGameKind) -> Stage {
     let artist = game.as_ref().and_then(|g| g.0.artists.first());
     Stage {
         artist: artist.map_or(stardom_core::types::ArtistId(0), |a| a.id),
         name: artist.map_or_else(String::new, |a| a.name.clone()),
+        real_name: artist.map_or_else(String::new, |a| a.real_name().to_string()),
         gig: "綜藝節目通告".to_string(),
         kind,
         ease: 0.5,
@@ -378,14 +392,11 @@ fn tour(
             }
         }
         40 => shot(&mut commands, &dir, "21-minigame-intro"),
-        41..=48 => {
+        41..=56 => {
+            // Every game mid-play: odd steps set it up, even steps capture.
+            let n = (tour.step - 41) / 2;
+            let kind = MiniGameKind::ALL[n];
             if tour.step % 2 == 1 {
-                let kind = match tour.step {
-                    41 => MiniGameKind::Rhythm,
-                    43 => MiniGameKind::Buzzer,
-                    45 => MiniGameKind::Pose,
-                    _ => MiniGameKind::Mark,
-                };
                 let mut mg = MiniGame::new(kind, 7, 0.5);
                 match &mut mg {
                     MiniGame::Rhythm(r) => {
@@ -402,23 +413,27 @@ fn tour(
                         p.time = 3.0;
                         p.entered = 1;
                     }
-                    MiniGame::Mark(m) => {
-                        m.results.push((m.mark, 1.0));
+                    MiniGame::Mark(m) => m.results.push((m.mark, 1.0)),
+                    MiniGame::Autograph(a) => {
+                        for _ in 0..20 {
+                            a.press();
+                        }
                     }
+                    MiniGame::Press(_) => {}
+                    MiniGame::Dodge(d) => d.update(d.flashes[0].time - 0.3),
+                    MiniGame::Dash(d) => d.update(d.approach * 0.5),
                 }
                 let stage = demo_stage(&game, kind);
                 commands.insert_resource(MiniGameRun::playing(stage, mg, false));
             } else {
-                let name = match tour.step {
-                    42 => "22-minigame-rhythm",
-                    44 => "23-minigame-buzzer",
-                    46 => "24-minigame-pose",
-                    _ => "25-minigame-mark",
-                };
-                shot(&mut commands, &dir, name);
+                shot(
+                    &mut commands,
+                    &dir,
+                    &format!("{}-minigame-{}", 22 + n, kind_slug(kind)),
+                );
             }
         }
-        49 => {
+        57 => {
             let mut mg = MiniGame::new(MiniGameKind::Mark, 7, 0.5);
             if let MiniGame::Mark(m) = &mut mg {
                 for _ in 0..3 {
@@ -428,7 +443,7 @@ fn tour(
             let stage = demo_stage(&game, MiniGameKind::Mark);
             commands.insert_resource(MiniGameRun::playing(stage, mg, true));
         }
-        50 => shot(&mut commands, &dir, "26-minigame-result"),
+        58 => shot(&mut commands, &dir, "30-minigame-result"),
         _ => {
             exit.write(AppExit::Success);
         }
