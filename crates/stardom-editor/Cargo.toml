@@ -1,0 +1,12 @@
+[package]
+name = "stardom-editor"
+version = "0.1.0"
+edition = "2024"
+description = "Standalone editor for REDÓ Stardom's data/ RON files"
+
+[dependencies]
+stardom-core = { path = "../stardom-core" }
+eframe = { version = "0.33", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+ron = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
