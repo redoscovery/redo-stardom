@@ -57,6 +57,14 @@ sprites/backgrounds/ceremony-stage.png
 # Event pictures (CG) — 320×240, shown at 2×; no clear faces (the cast artist varies)
 sprites/events/event-typhoon.png
 
+# Mini-game backgrounds — 512×384 full screen, no people; lower middle kept plain
+# (one per game, named in ui/minigame.rs `background`); props drawn in front of the artist
+sprites/minigames/mg-stage.png
+sprites/minigames/prop-podium.png
+
+# Action sheets — standing chibi, 3 rows × 4 columns (frame order: ui/minigame.rs `Frame`)
+sprites/characters/lin-menghua-action.png
+
 # Weekly activity scenes — 320×240, no people; shown cropped behind the artist's bust
 # in the "this week" show (slugs listed in ui/week_show.rs SCENES; a job can name
 # its own scene with JobDef.scene, checked by stardom_core::validate)

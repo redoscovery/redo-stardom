@@ -81,7 +81,7 @@ office_ui → city_map_ui → avg_ui → ending_ui → ceremony_ui → events_ui
 遊戲迴圈的流程（每週）：
 1. 玩家點窗外的藝人安排活動（寫入 `WeekPlan`，不立即生效）；拿車鑰匙出門到地圖，經紀人每週有 7 天（`Calendar.day`），每去一個地點用掉一天（接通告、買衣服、遇到候選人與劇情都在地點發生）
 2. 全部安排完後點桌曆推進一週
-3. 若本週有通告結束（新排的一週通告或進入最後一週的通告，`ui::minigame::finishing_stages`），先逐場玩小遊戲（`ui/minigame.rs`）：音樂／創作＝打歌（節奏）、綜藝＝搶答（反應）、模特兒／代言＝擺姿勢（記憶）、影視＝走位（停在記號上）。規則是 `stardom_core::minigame` 的純狀態機（`update(dt)`／`press(key)`，有測試），通告主技能越高判定越寬；分數用 `PerformGig` 記進 `GameState.performances`，通告結算時成功比率乘上 `0.7 + 0.6 × 分數`，沒玩的（「交給藝人」或秘書視窗切成「自動判定」，`Preferences.minigames`）照舊 ×1
+3. 若本週有通告結束（新排的一週通告或進入最後一週的通告，`ui::minigame::finishing_stages`），先逐場玩小遊戲（`ui/minigame.rs`），每個通告類別有兩種遊戲隨機抽一種（`MiniGameKind::choices`）：打歌（節奏）、搶答（反應）、擺姿勢（記憶）、走位（時機）、簽名會（連打）、記者會（選答，題目在 `minigame::QUESTIONS`）、閃避狗仔（左右閃）、趕場（照路牌按方向）。規則是 `stardom_core::minigame` 的純狀態機（`update(dt)`／`press(key)`，有測試），通告主技能越高判定越寬；分數用 `PerformGig` 記進 `GameState.performances`，通告結算時成功比率乘上 `0.7 + 0.6 × 分數`，沒玩的（「交給藝人」或秘書視窗切成「自動判定」，`Preferences.minigames`）照舊 ×1。按鍵直接從 egui 事件取出（不算按住的自動連發），後面的系統看不到。畫面是全螢幕背景 `sprites/minigames/mg-*.png` 加藝人動作圖 `characters/<slug>-action.png`（3×4 格，順序見 `minigame::Frame`），缺圖時改用程式畫的背景與小人
 4. `execute_week()`: 快照狀態 → 逐一發送 GameCommand → AdvanceWeek → 比對前後差異 → 產生 WeekReport。訓練與打工在核心逐日判定（`daily.rs`：每天大成功 ×1.5／成功／失敗 ×0 且壓力 +2，失敗率看壓力與體能、大成功率看自信；`Settings.daily_rolls = false` 時每天都是成功），每位藝人的七天記在 `GameState.last_week`
 5. 先播「本週行程」（`ui/week_show.rs`）：每位藝人一格小舞台（活動場景圖 `assets/sprites/events/act-*.png` + 頭像 + 程式特效），星期一到日逐日蓋章、跳數字，Enter 跳過、再按一次換下一位或進結算。預設一位播完換下一位，秘書視窗可切成一次全部（存在 `config/preferences.toml`，`prefs.rs`；這是畫面偏好，不進核心 `Settings` 也不進存檔）
 6. 顯示結算報表（卡片逐張出現），按「確定」或 Enter／空白鍵關閉；動畫未播完時按鍵會先跳過動畫
@@ -123,7 +123,7 @@ data/
 ## Testing
 
 ```bash
-cargo test --workspace          # 210 tests
+cargo test --workspace          # 218 tests
 cargo test -p stardom-core      # 只跑 core（不必編 Bevy，快很多）
 cargo test -p stardom-core daily::           # 跑單一模組
 cargo test -p stardom-core contract_runs_out_and_waits_for_renewal  # 跑單一測試
