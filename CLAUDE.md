@@ -55,7 +55,7 @@ REDÓ Stardom 是一款明星經紀模擬遊戲，靈感來自經典 DOS 遊戲�
 
 InGame 的 egui 系統用 `.chain()` 串接，各自在不是自己場景時 early return：
 ```
-office_ui → city_map_ui → avg_ui → ending_ui → ceremony_ui → events_ui → renewal_ui → week_show_ui → week_report_ui → transition_ui
+office_ui → city_map_ui → avg_ui → ending_ui → ceremony_ui → events_ui → renewal_ui → minigame_ui → week_show_ui → week_report_ui → transition_ui
 ```
 
 音效：UI 程式用 `audio::play(ctx, Sfx::…)`（或只播一次的 `audio::play_once(ctx, key, …)`）把音效排進 egui context，`audio::play_sfx` 每幀播出；`widgets::game_button`／`tile` 點擊自帶 Click。音效檔由 `uv run tools/sfx.py` 合成（方波／三角波，需 ffmpeg）到 `assets/audio/se/`，秘書視窗可關（`Preferences.sound`）。
@@ -81,10 +81,11 @@ office_ui → city_map_ui → avg_ui → ending_ui → ceremony_ui → events_ui
 遊戲迴圈的流程（每週）：
 1. 玩家點窗外的藝人安排活動（寫入 `WeekPlan`，不立即生效）；拿車鑰匙出門到地圖，經紀人每週有 7 天（`Calendar.day`），每去一個地點用掉一天（接通告、買衣服、遇到候選人與劇情都在地點發生）
 2. 全部安排完後點桌曆推進一週
-3. `execute_week()`: 快照狀態 → 逐一發送 GameCommand → AdvanceWeek → 比對前後差異 → 產生 WeekReport。訓練與打工在核心逐日判定（`daily.rs`：每天大成功 ×1.5／成功／失敗 ×0 且壓力 +2，失敗率看壓力與體能、大成功率看自信；`Settings.daily_rolls = false` 時每天都是成功），每位藝人的七天記在 `GameState.last_week`
-4. 先播「本週行程」（`ui/week_show.rs`）：每位藝人一格小舞台（活動場景圖 `assets/sprites/events/act-*.png` + 頭像 + 程式特效），星期一到日逐日蓋章、跳數字，Enter 跳過、再按一次換下一位或進結算。預設一位播完換下一位，秘書視窗可切成一次全部（存在 `config/preferences.toml`，`prefs.rs`；這是畫面偏好，不進核心 `Settings` 也不進存檔）
-5. 顯示結算報表（卡片逐張出現），按「確定」或 Enter／空白鍵關閉；動畫未播完時按鍵會先跳過動畫
-6. 下一週開始：天數重設、奇數週重抽通告看板（`gig_board`：每類最多 3 則，只抽旗下最高知名度等級 +1 級以內的通告）、排入 WeekStart 劇本
+3. 若本週有通告結束（新排的一週通告或進入最後一週的通告，`ui::minigame::finishing_stages`），先逐場玩小遊戲（`ui/minigame.rs`）：音樂／創作＝打歌（節奏）、綜藝＝搶答（反應）、模特兒／代言＝擺姿勢（記憶）、影視＝走位（停在記號上）。規則是 `stardom_core::minigame` 的純狀態機（`update(dt)`／`press(key)`，有測試），通告主技能越高判定越寬；分數用 `PerformGig` 記進 `GameState.performances`，通告結算時成功比率乘上 `0.7 + 0.6 × 分數`，沒玩的（「交給藝人」或秘書視窗切成「自動判定」，`Preferences.minigames`）照舊 ×1
+4. `execute_week()`: 快照狀態 → 逐一發送 GameCommand → AdvanceWeek → 比對前後差異 → 產生 WeekReport。訓練與打工在核心逐日判定（`daily.rs`：每天大成功 ×1.5／成功／失敗 ×0 且壓力 +2，失敗率看壓力與體能、大成功率看自信；`Settings.daily_rolls = false` 時每天都是成功），每位藝人的七天記在 `GameState.last_week`
+5. 先播「本週行程」（`ui/week_show.rs`）：每位藝人一格小舞台（活動場景圖 `assets/sprites/events/act-*.png` + 頭像 + 程式特效），星期一到日逐日蓋章、跳數字，Enter 跳過、再按一次換下一位或進結算。預設一位播完換下一位，秘書視窗可切成一次全部（存在 `config/preferences.toml`，`prefs.rs`；這是畫面偏好，不進核心 `Settings` 也不進存檔）
+6. 顯示結算報表（卡片逐張出現），按「確定」或 Enter／空白鍵關閉；動畫未播完時按鍵會先跳過動畫
+7. 下一週開始：天數重設、奇數週重抽通告看板（`gig_board`：每類最多 3 則，只抽旗下最高知名度等級 +1 級以內的通告）、排入 WeekStart 劇本
 
 破產或三年期滿時排入一則 `Ending` 劇本；期滿時後面再接每位藝人的 `Epilogue` 尾聲，全部播完由 `ui/ending.rs` 顯示結局標題卡。年度大獎每個獎每年一次、只有一位得主，結果放在 `GameState.pending_ceremonies` 給典禮畫面播。存檔三格 `saves/slot{1,2,3}.ron`（秘書視窗存、主選單「繼續遊戲」選格讀），路徑和 `data/` 一樣相對於 cwd。
 
@@ -122,7 +123,7 @@ data/
 ## Testing
 
 ```bash
-cargo test --workspace          # 200 tests
+cargo test --workspace          # 210 tests
 cargo test -p stardom-core      # 只跑 core（不必編 Bevy，快很多）
 cargo test -p stardom-core daily::           # 跑單一模組
 cargo test -p stardom-core contract_runs_out_and_waits_for_renewal  # 跑單一測試
