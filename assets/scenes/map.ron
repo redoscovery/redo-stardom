@@ -1,0 +1,14 @@
+// City map hotspots in canvas pixels. `office` returns to the agency.
+MapLayout(
+    background: "sprites/backgrounds/city-map.png",
+    spots: [
+        (slug: "tv-station", rect: (x: 10, y: 2, w: 146, h: 118)),
+        (slug: "record-company", rect: (x: 185, y: 2, w: 150, h: 118)),
+        (slug: "ad-agency", rect: (x: 350, y: 2, w: 155, h: 118)),
+        (slug: "cafe", rect: (x: 10, y: 132, w: 146, h: 110)),
+        (slug: "disco", rect: (x: 357, y: 132, w: 148, h: 110)),
+        (slug: "library", rect: (x: 10, y: 255, w: 162, h: 116)),
+        (slug: "office", rect: (x: 190, y: 255, w: 140, h: 116)),
+        (slug: "boutique", rect: (x: 360, y: 262, w: 145, h: 110)),
+    ],
+)

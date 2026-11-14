@@ -1,0 +1,13 @@
+// Speaker / artist display name -> art slug
+// (sprites/characters/<slug>-portrait.png and <slug>-seated.png).
+Characters([
+    ("林夢華", "lin-menghua"),
+    ("田中雪", "tanaka-yuki"),
+    ("林美琳", "lin-meilin"),
+    ("陳瑞克", "chen-ruike"),
+    ("周曉雯", "secretary"),
+    ("王製作", "host-tv"),
+    ("張企劃", "host-record"),
+    ("莉莎總監", "host-ad"),
+    ("阿May店長", "host-boutique"),
+])

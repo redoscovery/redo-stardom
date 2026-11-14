@@ -1,0 +1,73 @@
+// Office (main screen) layout in canvas pixels (512x384, top-left origin).
+// Desk props use the same rect for sprite placement and hit testing.
+OfficeLayout(
+    calendar: (x: 28, y: 300, w: 74, h: 57),
+    ledger: (x: 196, y: 306, w: 93, h: 56),
+    keys: (x: 410, y: 300, w: 72, h: 64),
+    secretary: (60, 294),
+    secretary_hit: (x: 22, y: 222, w: 78, h: 72),
+    secretary_cell: (80, 76),
+    seated_cell: (44, 50),
+    tiers: [
+        TierLayout(
+            tier: Starter,
+            background: "sprites/backgrounds/office-starter.png",
+            keys: "sprites/ui/prop-keys-starter.png",
+            window: (x: 117, y: 63, w: 246, h: 121),
+            seats: [(199, 173), (245, 173), (291, 173)],
+            whiteboard_rows: [
+                (x: 452, y: 80, w: 8, h: 6),
+                (x: 452, y: 112, w: 8, h: 6),
+                (x: 452, y: 142, w: 8, h: 6),
+            ],
+            trophy_slots: [(394, 113), (408, 113), (422, 113), (394, 142), (408, 142), (422, 142)],
+        ),
+        // Placeholder: Standard/Premium reuse the luxury art until their own backgrounds exist.
+        TierLayout(
+            tier: Standard,
+            background: "sprites/backgrounds/office-luxury.png",
+            keys: "sprites/ui/prop-keys-standard.png",
+            window: (x: 113, y: 60, w: 256, h: 150),
+            seats: [(149, 170), (182, 170), (216, 170), (250, 170)],
+            whiteboard_rows: [
+                (x: 452, y: 82, w: 8, h: 6),
+                (x: 452, y: 97, w: 8, h: 6),
+                (x: 452, y: 112, w: 8, h: 6),
+                (x: 452, y: 127, w: 8, h: 6),
+            ],
+            trophy_slots: [(394, 113), (408, 113), (422, 113), (394, 142), (408, 142), (422, 142)],
+        ),
+        // Placeholder: Standard/Premium reuse the luxury art until their own backgrounds exist.
+        TierLayout(
+            tier: Premium,
+            background: "sprites/backgrounds/office-luxury.png",
+            keys: "sprites/ui/prop-keys-premium.png",
+            window: (x: 113, y: 60, w: 256, h: 150),
+            seats: [(149, 170), (182, 170), (216, 170), (250, 170), (284, 170)],
+            whiteboard_rows: [
+                (x: 452, y: 82, w: 8, h: 6),
+                (x: 452, y: 97, w: 8, h: 6),
+                (x: 452, y: 112, w: 8, h: 6),
+                (x: 452, y: 127, w: 8, h: 6),
+                (x: 452, y: 142, w: 8, h: 6),
+            ],
+            trophy_slots: [(394, 113), (408, 113), (422, 113), (394, 142), (408, 142), (422, 142)],
+        ),
+        TierLayout(
+            tier: Luxury,
+            background: "sprites/backgrounds/office-luxury.png",
+            keys: "sprites/ui/prop-keys-luxury.png",
+            window: (x: 113, y: 60, w: 256, h: 150),
+            seats: [(149, 170), (182, 170), (216, 170), (250, 170), (284, 170), (316, 170)],
+            whiteboard_rows: [
+                (x: 452, y: 82, w: 8, h: 6),
+                (x: 452, y: 97, w: 8, h: 6),
+                (x: 452, y: 112, w: 8, h: 6),
+                (x: 452, y: 127, w: 8, h: 6),
+                (x: 452, y: 142, w: 8, h: 6),
+                (x: 452, y: 157, w: 8, h: 6),
+            ],
+            trophy_slots: [(394, 113), (408, 113), (422, 113), (394, 142), (408, 142), (422, 142)],
+        ),
+    ],
+)
