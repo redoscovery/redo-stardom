@@ -14,3 +14,12 @@ research/
 # Font files (large binaries, download separately)
 assets/fonts/*.otf
 assets/fonts/*.ttf
+
+# Raw AI-generated art (processed copies live in assets/)
+tools/art/raw/
+
+# Third-party game screenshots used for research (copyrighted)
+docs/references/screenshots/
+
+# Scratch output from the nanobanana image tool
+nanobanana-output/
