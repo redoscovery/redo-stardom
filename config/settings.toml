@@ -1,5 +1,15 @@
 # REDÓ Stardom — Game Settings
-goal_years = 3
+# Read when a new game starts (a loaded save keeps the settings it was started with).
+# Lines left out or commented keep the default shown next to them.
+
+goal_years = 3                 # game length in years
 retirement_age = 40
-max_artists = 3
+max_artists = 3                # roster size
 starting_balance = 1_000_000
+
+# crisis_base_chance = 5       # weekly crisis chance in percent, raised by rebellion
+# gig_par = [80, 300, 1_000, 2_500, 5_000, 9_000]  # success score par per gig tier; lower = easier gigs
+# gig_charm_weight = 0.5       # how much charm counts toward every gig
+# base_weekly_upkeep = 7_000   # rent paid every week on top of the office upkeep
+# daily_rolls = true           # false = every training/job day is a plain success
+# contract_weeks = 52          # contract (and renewal) length

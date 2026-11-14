@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Settings {
     pub goal_years: u32,
     pub retirement_age: u32,
@@ -102,5 +103,20 @@ crisis_base_chance = 10
         assert_eq!(s.max_artists, 6);
         assert_eq!(s.starting_balance, 2_000_000);
         assert_eq!(s.crisis_base_chance, 10);
+    }
+
+    #[test]
+    fn fields_left_out_keep_their_defaults() {
+        let s = Settings::load_from_str("starting_balance = 50_000_000\n").unwrap();
+        assert_eq!(s.starting_balance, 50_000_000);
+        assert_eq!(s.goal_years, 3);
+        assert_eq!(s.contract_weeks, 52);
+        assert!(s.daily_rolls);
+    }
+
+    #[test]
+    fn the_shipped_settings_file_parses() {
+        let text = include_str!("../../../config/settings.toml");
+        Settings::load_from_str(text).unwrap();
     }
 }

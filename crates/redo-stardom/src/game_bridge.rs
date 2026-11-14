@@ -16,6 +16,19 @@ fn read_slot(slot: usize) -> Result<GameState, String> {
     stardom_core::save::load_from_file(&slot_path(slot)).map_err(|e| format!("{e:?}"))
 }
 
+/// `config/settings.toml` (relative to the cwd like `data/`); fields left out
+/// keep their defaults. A missing or broken file falls back to the defaults.
+fn load_settings() -> Settings {
+    let path = "config/settings.toml";
+    match std::fs::read_to_string(path) {
+        Ok(text) => Settings::load_from_str(&text).unwrap_or_else(|e| {
+            eprintln!("warning: {path}: {e}; using the default settings");
+            Settings::default()
+        }),
+        Err(_) => Settings::default(),
+    }
+}
+
 #[derive(Resource)]
 pub struct GameWorld(pub GameState);
 
@@ -31,7 +44,7 @@ impl SaveSlots {
 
 impl GameWorld {
     pub fn new_game() -> (Self, GameCatalogs) {
-        let mut state = GameState::new(Settings::default());
+        let mut state = GameState::new(load_settings());
 
         // Load all catalog data from RON files
         data_loading::load_game_data(&mut state);
