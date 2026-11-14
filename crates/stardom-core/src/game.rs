@@ -2733,4 +2733,115 @@ mod tests {
         game.process_command(GameCommand::DowngradeOffice);
         assert_eq!(game.company.max_artists, 3);
     }
+
+    // --- Endings with the shipped data ---
+
+    /// Every script in `data/scripts`, as the game loads them.
+    fn shipped_scripts() -> Vec<ScriptDef> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/scripts");
+        let mut out = vec![];
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+            out.extend(ron::from_str::<Vec<ScriptDef>>(&text).unwrap());
+        }
+        out
+    }
+
+    /// The whole roster that has stories: the starting artist and every prospect.
+    const CAST: [(u32, &str); 6] = [
+        (1, "林夢華"),
+        (10, "田中雪"),
+        (11, "陳瑞克"),
+        (12, "林美琳"),
+        (13, "蘇芷晴"),
+        (14, "高子翔"),
+    ];
+
+    fn ending_game() -> GameState {
+        let mut game = default_game();
+        game.script_catalog = shipped_scripts();
+        for (id, name) in CAST {
+            let mut a = make_artist_with_popularity(0);
+            a.id = ArtistId(id);
+            a.name = name.to_string();
+            game.artists.push(a);
+        }
+        game
+    }
+
+    fn queued_names(game: &GameState) -> Vec<String> {
+        game.script_queue
+            .iter()
+            .map(|id| {
+                let s = game.script_catalog.iter().find(|s| s.id == *id).unwrap();
+                s.name.clone()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn shipped_endings_follow_awards_and_bankruptcy() {
+        for (awards, want) in [
+            (0, "結局・還在路上"),
+            (1, "結局・第一座獎盃"),
+            (3, "結局・三冠之夜"),
+        ] {
+            let mut game = ending_game();
+            for _ in 0..awards {
+                game.awards_won.push((ArtistId(99), AwardId(1)));
+            }
+            game.phase = GamePhase::PostEnding;
+            game.queue_ending_script();
+            let names = queued_names(&game);
+            assert_eq!(names[0], want, "{awards} awards");
+            // then one epilogue per artist, in roster order
+            let epilogues: Vec<String> = CAST.iter().map(|(_, n)| format!("尾聲・{n}")).collect();
+            assert_eq!(names[1..], epilogues[..], "{awards} awards");
+        }
+
+        let mut game = ending_game();
+        game.company.balance = Money(-1);
+        game.company.consecutive_negative_weeks = 4;
+        game.phase = GamePhase::GameOver;
+        game.queue_ending_script();
+        assert_eq!(queued_names(&game), vec!["結局・熄燈".to_string()]);
+    }
+
+    #[test]
+    fn shipped_epilogues_pick_the_best_variant_per_artist() {
+        let priority_of = |game: &GameState| -> Vec<i32> {
+            game.script_queue[1..]
+                .iter()
+                .map(|id| {
+                    game.script_catalog
+                        .iter()
+                        .find(|s| s.id == *id)
+                        .unwrap()
+                        .priority
+                })
+                .collect()
+        };
+        // plain
+        let mut game = ending_game();
+        game.phase = GamePhase::PostEnding;
+        game.queue_ending_script();
+        assert_eq!(priority_of(&game), vec![0; CAST.len()]);
+        // famous
+        let mut game = ending_game();
+        for a in &mut game.artists {
+            a.stats.recognition = 2_000;
+        }
+        game.phase = GamePhase::PostEnding;
+        game.queue_ending_script();
+        assert_eq!(priority_of(&game), vec![10; CAST.len()]);
+        // award winners (beats fame)
+        let mut game = ending_game();
+        for a in &mut game.artists {
+            a.stats.recognition = 2_000;
+            game.awards_won.push((a.id, AwardId(1)));
+        }
+        game.phase = GamePhase::PostEnding;
+        game.queue_ending_script();
+        assert_eq!(priority_of(&game), vec![20; CAST.len()]);
+    }
 }
