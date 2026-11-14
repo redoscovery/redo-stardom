@@ -30,6 +30,14 @@ impl Plugin for DevCapturePlugin {
     fn build(&self, app: &mut App) {
         if let Ok(dir) = std::env::var("REDO_STARDOM_SHOTS") {
             std::fs::create_dir_all(&dir).ok();
+            // the tour runs silently (not saved to the preferences file)
+            if let Some(mut prefs) = app
+                .world_mut()
+                .get_resource_mut::<crate::prefs::Preferences>()
+            {
+                prefs.sound = false;
+                prefs.music = false;
+            }
             app.insert_resource(Tour {
                 dir,
                 frame: 0,
@@ -71,19 +79,6 @@ fn visit(game: &mut GameWorld, scene: &mut CurrentScene, slug: &str, meet: Optio
     {
         game.command(GameCommand::VisitLocation { location: id });
         *scene = CurrentScene::Location(id);
-    }
-}
-
-fn kind_slug(kind: MiniGameKind) -> &'static str {
-    match kind {
-        MiniGameKind::Rhythm => "rhythm",
-        MiniGameKind::Buzzer => "buzzer",
-        MiniGameKind::Pose => "pose",
-        MiniGameKind::Mark => "mark",
-        MiniGameKind::Autograph => "autograph",
-        MiniGameKind::Press => "press",
-        MiniGameKind::Dodge => "dodge",
-        MiniGameKind::Dash => "dash",
     }
 }
 
@@ -429,7 +424,7 @@ fn tour(
                 shot(
                     &mut commands,
                     &dir,
-                    &format!("{}-minigame-{}", 22 + n, kind_slug(kind)),
+                    &format!("{}-minigame-{}", 22 + n, kind.slug()),
                 );
             }
         }

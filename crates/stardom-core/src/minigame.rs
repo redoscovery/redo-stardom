@@ -46,6 +46,20 @@ impl MiniGameKind {
         MiniGameKind::Dash,
     ];
 
+    /// Short English name for file names (screenshots, music).
+    pub fn slug(self) -> &'static str {
+        match self {
+            MiniGameKind::Rhythm => "rhythm",
+            MiniGameKind::Buzzer => "buzzer",
+            MiniGameKind::Pose => "pose",
+            MiniGameKind::Mark => "mark",
+            MiniGameKind::Autograph => "autograph",
+            MiniGameKind::Press => "press",
+            MiniGameKind::Dodge => "dodge",
+            MiniGameKind::Dash => "dash",
+        }
+    }
+
     /// The games a gig category can be played as.
     pub fn choices(category: GigCategory) -> &'static [MiniGameKind] {
         use MiniGameKind::*;

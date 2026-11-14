@@ -453,6 +453,14 @@ pub fn office_ui(
                         prefs.save();
                     }
                 });
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("音樂").color(GOLD));
+                    let label = if prefs.music { "開" } else { "關" };
+                    if widgets::game_button(ui, label, NAVY_LIGHT, true).clicked() {
+                        prefs.music = !prefs.music;
+                        prefs.save();
+                    }
+                });
                 ui.add_space(6.0);
                 if !rumours.is_empty() {
                     ui.label(egui::RichText::new("◆ 最近聽到的傳聞").color(GOLD));

@@ -94,13 +94,11 @@ sprites/icons/award-golden-melody.png
 ### Audio
 
 ```
-# BGM — descriptive name, no numbering prefix
-audio/bgm/title-theme.ogg
-audio/bgm/office-calm.ogg
-audio/bgm/crisis-tension.ogg
-audio/bgm/ceremony.ogg
-audio/bgm/ending-victory.ogg
-audio/bgm/ending-failure.ogg
+# BGM — named after the screen it plays on; full list in docs/bgm.md
+audio/bgm/title.ogg
+audio/bgm/office.ogg
+audio/bgm/location-cafe.ogg      # optional, falls back to location.ogg
+audio/bgm/minigame-rhythm.ogg    # optional, 120 BPM, falls back to minigame.ogg
 
 # SE — action-based naming
 audio/se/click.ogg

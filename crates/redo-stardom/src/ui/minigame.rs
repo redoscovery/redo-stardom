@@ -121,6 +121,12 @@ impl MiniGameRun {
         }
     }
 
+    /// The game being played right now (not its title or result card),
+    /// which picks the music.
+    pub fn playing_kind(&self) -> Option<MiniGameKind> {
+        (self.phase == Phase::Play).then(|| self.stage().kind)
+    }
+
     fn stage(&self) -> &Stage {
         &self.stages[self.current]
     }

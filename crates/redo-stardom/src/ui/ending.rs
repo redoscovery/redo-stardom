@@ -21,6 +21,11 @@ pub struct EndingCard {
 }
 
 impl EndingCard {
+    /// The title card is up (or about to be).
+    pub fn showing(&self) -> bool {
+        self.title.is_some() || self.pending.is_some()
+    }
+
     pub fn show(&mut self, title: &str) {
         self.title = Some(title.to_string());
     }
