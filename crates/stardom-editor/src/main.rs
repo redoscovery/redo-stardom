@@ -406,6 +406,12 @@ fn edit_value(ui: &mut egui::Ui, v: &mut Value, id: egui::Id) -> bool {
     match v {
         Value::Null => {
             ui.weak("None");
+            // Most optional fields are text (scene, cg, subject name…); the
+            // save-time type check rejects it otherwise.
+            if ui.small_button("填入").clicked() {
+                *v = Value::String(String::new());
+                return true;
+            }
             false
         }
         Value::Bool(b) => ui.checkbox(b, "").changed(),

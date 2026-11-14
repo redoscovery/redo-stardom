@@ -286,6 +286,7 @@ impl GameState {
                         title: training.name.clone(),
                         days: logs,
                         gig_outcome: None,
+                        scene: None,
                     });
                 }
             }
@@ -305,6 +306,7 @@ impl GameState {
                         title: job.name.clone(),
                         days: logs,
                         gig_outcome: None,
+                        scene: job.scene.clone(),
                     });
                 }
             }
@@ -1342,6 +1344,7 @@ mod tests {
             recognition_gain: 3,
             stress_change: 3,
             required_recognition_tier: RecognitionTier::Unknown,
+            scene: None,
         }
     }
 
@@ -1582,6 +1585,20 @@ mod tests {
         assert_eq!(game.pending_gigs.len(), 1);
         assert_eq!(game.pending_gigs[0].0, 0);
         assert!(game.pending_renewals.is_empty());
+    }
+
+    #[test]
+    fn job_week_carries_the_jobs_scene() {
+        let mut game = default_game();
+        game.artists.push(make_artist_with_popularity(0));
+        game.process_command(GameCommand::AssignJob {
+            artist_index: 0,
+            job: JobDef {
+                scene: Some("act-diner".into()),
+                ..sample_job()
+            },
+        });
+        assert_eq!(game.week_log[0].scene.as_deref(), Some("act-diner"));
     }
 
     #[test]

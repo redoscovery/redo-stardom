@@ -408,12 +408,13 @@ fn paint_stage(p: &egui::Painter, slot: Rect, stage: &Stage, t: f64, index: usiz
         Align2::RIGHT_CENTER,
         &week.title,
         theme::font(FONT_BODY),
-        SKIN,
+        TEXT,
     );
 
     // Stage picture.
     let stage_rect = Rect::from_min_size(header.left_bottom(), stage_size);
-    let (scene, fx) = scene_of(week.kind);
+    let (default_scene, fx) = scene_of(week.kind);
+    let scene = week.scene.as_deref().unwrap_or(default_scene);
     if let Some((tex, _)) = widgets::cg_texture(scene) {
         p.image(
             tex,

@@ -335,10 +335,10 @@ pub fn office_ui(
     let mut advance = false;
     match action {
         Some(Hit::Calendar) => {
-            if plan.all_assigned(&non_locked) {
-                advance = true;
-            } else {
+            if advance_prompt(game.0.artists.len(), plan.all_assigned(&non_locked)).is_some() {
                 *window = OfficeWindow::ConfirmAdvance;
+            } else {
+                advance = true;
             }
         }
         Some(Hit::Ledger) => *window = OfficeWindow::Ledger,
@@ -460,6 +460,8 @@ pub fn office_ui(
         }
         OfficeWindow::ConfirmAdvance => {
             let mut choice = None;
+            let prompt = advance_prompt(game.0.artists.len(), plan.all_assigned(&non_locked))
+                .unwrap_or_default();
             egui::Modal::new(egui::Id::new("confirm_advance"))
                 .frame(
                     egui::Frame::new()
@@ -468,10 +470,7 @@ pub fn office_ui(
                 )
                 .show(ctx, |ui| {
                     ui.set_width(380.0);
-                    ui.label(
-                        egui::RichText::new("還有藝人沒排行程，這週就讓他們自由活動嗎？")
-                            .color(TEXT_HI),
-                    );
+                    ui.label(egui::RichText::new(prompt).color(TEXT_HI));
                     ui.add_space(10.0);
                     ui.horizontal(|ui| {
                         if widgets::game_button(ui, "推進一週", ROSE, true).clicked() {
@@ -616,4 +615,28 @@ fn ledger(ui: &mut egui::Ui, game: &mut GameWorld) {
     );
     ui.add_space(8.0);
     panels::shop_panel(ui, game, None, true, false);
+}
+
+/// What the secretary asks before the week moves on, if anything: with no
+/// artists signed yet, or with some artists left without a plan.
+fn advance_prompt(artist_count: usize, all_assigned: bool) -> Option<&'static str> {
+    if artist_count == 0 {
+        Some("公司還沒有旗下藝人。拿車鑰匙到市區走走，說不定會遇到人選。還是這週先這樣過去？")
+    } else if !all_assigned {
+        Some("還有藝人沒排行程，這週就讓大家自由活動嗎？")
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::advance_prompt;
+
+    #[test]
+    fn advancing_asks_first_without_artists_or_with_open_plans() {
+        assert!(advance_prompt(0, true).unwrap().contains("還沒有旗下藝人"));
+        assert!(advance_prompt(2, false).unwrap().contains("沒排行程"));
+        assert_eq!(advance_prompt(2, true), None);
+    }
 }

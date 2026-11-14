@@ -113,6 +113,7 @@ fn register_portraits(
 fn register_event_cgs(
     mut contexts: EguiContexts,
     game: Option<Res<GameWorld>>,
+    catalogs: Option<Res<crate::data_loading::GameCatalogs>>,
     assets: Res<AssetServer>,
     images: Res<Assets<Image>>,
     mut pending: Local<Option<Vec<PendingPortrait>>>,
@@ -126,6 +127,9 @@ fn register_event_cgs(
             .filter_map(|s| s.cg.clone())
             .collect();
         slugs.extend(week_show::SCENES.iter().map(|s| s.to_string()));
+        if let Some(c) = catalogs {
+            slugs.extend(c.jobs.iter().filter_map(|j| j.scene.clone()));
+        }
         slugs.sort();
         slugs.dedup();
         *pending = Some(

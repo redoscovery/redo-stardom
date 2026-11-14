@@ -14,6 +14,10 @@ pub struct JobDef {
     pub recognition_gain: i64,
     pub stress_change: i32,
     pub required_recognition_tier: RecognitionTier,
+    /// Activity scene for the weekly show (`assets/sprites/events/<scene>.png`);
+    /// none means the generic shop scene.
+    #[serde(default)]
+    pub scene: Option<String>,
 }
 
 pub struct JobEffect {
@@ -54,6 +58,7 @@ mod tests {
             recognition_gain: 2,
             stress_change: 3,
             required_recognition_tier: RecognitionTier::Unknown,
+            scene: None,
         }
     }
 
@@ -67,6 +72,7 @@ mod tests {
             recognition_gain: 15,
             stress_change: 5,
             required_recognition_tier: RecognitionTier::Rising,
+            scene: None,
         }
     }
 

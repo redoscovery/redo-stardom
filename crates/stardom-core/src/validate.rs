@@ -111,6 +111,7 @@ struct Data {
     gigs: Vec<GigDef>,
     locations: Vec<LocationDef>,
     scripts: Vec<ScriptDef>,
+    jobs: Vec<JobDef>,
 }
 
 fn parse<T: DeserializeOwned>(path: &Path, rel: &str, errors: &mut Vec<String>) -> Option<T> {
@@ -147,7 +148,7 @@ pub fn validate(root: &Path) -> Vec<String> {
                 .extend(parse::<Vec<ScriptDef>>(&path, &rel, e).unwrap_or_default()),
             Some(DataKind::Awards) => drop(parse::<Vec<AwardDef>>(&path, &rel, e)),
             Some(DataKind::Crises) => drop(parse::<Vec<CrisisDef>>(&path, &rel, e)),
-            Some(DataKind::Jobs) => drop(parse::<Vec<JobDef>>(&path, &rel, e)),
+            Some(DataKind::Jobs) => data.jobs = parse(&path, &rel, e).unwrap_or_default(),
             Some(DataKind::Offices) => drop(parse::<Vec<OfficeUpgradeDef>>(&path, &rel, e)),
             Some(DataKind::Outfits) => drop(parse::<Vec<OutfitDef>>(&path, &rel, e)),
             Some(DataKind::Training) => drop(parse::<Vec<TrainingDef>>(&path, &rel, e)),
@@ -225,6 +226,15 @@ fn check(root: &Path, data: &Data, errors: &mut Vec<String>) {
         script_ids.len() == data.scripts.len(),
         "scripts: duplicate ScriptId".into(),
     );
+    for j in &data.jobs {
+        if let Some(scene) = &j.scene {
+            let path = root.join(format!("assets/sprites/events/{scene}.png"));
+            fail(
+                path.exists(),
+                format!("{}: missing scene {}", j.name, path.display()),
+            );
+        }
+    }
     let mut artist_ids: HashSet<ArtistId> =
         data.prospects.iter().map(|p| p.definition.id).collect();
     artist_ids.insert(ArtistId(1));
@@ -350,6 +360,23 @@ mod tests {
         for (rel, _) in files {
             assert!(DataKind::of(&rel).is_some(), "{rel}");
         }
+    }
+
+    #[test]
+    fn missing_job_scene_is_reported() {
+        let mut data = Data::default();
+        data.jobs = ron::from_str(
+            r#"[JobDef(id: JobId(1), name: "x", pay: 0, skill_gains: [], skill_losses: [],
+                recognition_gain: 0, stress_change: 0, required_recognition_tier: Unknown,
+                scene: Some("act-nowhere"))]"#,
+        )
+        .unwrap();
+        let mut errors = vec![];
+        check(&root(), &data, &mut errors);
+        assert!(
+            errors.iter().any(|e| e.contains("missing scene")),
+            "{errors:?}"
+        );
     }
 
     #[test]

@@ -18,6 +18,7 @@
         recognition_gain: 15,
         stress_change: 5,
         required_recognition_tier: Rising,
+        scene: Some("act-adshoot"),
     ),
     JobDef(
         id: JobId(3),
@@ -28,6 +29,7 @@
         recognition_gain: 40,
         stress_change: 8,
         required_recognition_tier: Established,
+        scene: Some("act-variety"),
     ),
     JobDef(
         id: JobId(4),
@@ -38,6 +40,7 @@
         recognition_gain: 1,
         stress_change: 2,
         required_recognition_tier: Unknown,
+        scene: Some("act-records"),
     ),
     JobDef(
         id: JobId(5),
@@ -48,6 +51,7 @@
         recognition_gain: 1,
         stress_change: 4,
         required_recognition_tier: Unknown,
+        scene: Some("act-diner"),
     ),
     JobDef(
         id: JobId(6),
@@ -58,6 +62,7 @@
         recognition_gain: 2,
         stress_change: 6,
         required_recognition_tier: Unknown,
+        scene: Some("act-nightmarket"),
     ),
     JobDef(
         id: JobId(7),
@@ -68,6 +73,7 @@
         recognition_gain: 6,
         stress_change: 4,
         required_recognition_tier: Newcomer,
+        scene: Some("act-stage"),
     ),
     JobDef(
         id: JobId(8),
@@ -78,5 +84,6 @@
         recognition_gain: 4,
         stress_change: 5,
         required_recognition_tier: Newcomer,
+        scene: Some("act-counter"),
     ),
 ]

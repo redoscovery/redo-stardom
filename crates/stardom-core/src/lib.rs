@@ -77,6 +77,7 @@ mod integration_tests {
             recognition_gain: 5,
             stress_change: 3,
             required_recognition_tier: RecognitionTier::Unknown,
+            scene: None,
         };
 
         // Alternate training, jobs, and rest for 10 weeks

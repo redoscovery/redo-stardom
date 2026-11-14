@@ -74,6 +74,9 @@ pub struct ArtistWeek {
     /// Set on the week a gig finishes.
     #[serde(default)]
     pub gig_outcome: Option<GigOutcome>,
+    /// Scene override from the data (jobs), else the show picks by `kind`.
+    #[serde(default)]
+    pub scene: Option<String>,
 }
 
 impl ArtistWeek {
@@ -89,6 +92,7 @@ impl ArtistWeek {
                 })
                 .collect(),
             gig_outcome: None,
+            scene: None,
         }
     }
 }

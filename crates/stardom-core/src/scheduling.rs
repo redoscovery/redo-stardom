@@ -109,6 +109,7 @@ mod tests {
             recognition_gain: 3,
             stress_change: 3,
             required_recognition_tier: RecognitionTier::Unknown,
+            scene: None,
         }
     }
 
