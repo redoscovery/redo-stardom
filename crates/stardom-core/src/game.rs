@@ -105,6 +105,12 @@ pub enum GameCommand {
     FinishScript {
         script_id: ScriptId,
     },
+    /// The player's mini-game score (0..=1) for the artist's gig that
+    /// finishes at the next AdvanceWeek.
+    PerformGig {
+        artist: ArtistId,
+        score: f64,
+    },
 }
 
 /// Maximum WeekStart scripts queued per week.
@@ -198,6 +204,10 @@ pub struct GameState {
     /// Artists whose contract has run out, waiting for the manager's decision.
     #[serde(default)]
     pub pending_renewals: Vec<ArtistId>,
+    /// Mini-game scores (0..=1) for gigs finishing at the next AdvanceWeek;
+    /// gigs without one auto-resolve. Cleared every week.
+    #[serde(default)]
+    pub performances: Vec<(ArtistId, f64)>,
 }
 
 /// Result of one award night, for the presentation layer.
@@ -247,6 +257,7 @@ impl GameState {
             week_log: Vec::new(),
             last_week: Vec::new(),
             pending_renewals: Vec::new(),
+            performances: Vec::new(),
         }
     }
 
@@ -541,6 +552,10 @@ impl GameState {
                 node_id,
                 choice,
             } => self.choose_dialogue(script_id, node_id, choice),
+            GameCommand::PerformGig { artist, score } => {
+                self.performances.retain(|(a, _)| *a != artist);
+                self.performances.push((artist, score.clamp(0.0, 1.0)));
+            }
             GameCommand::FinishScript { script_id } => {
                 if let Some(pos) = self.script_queue.iter().position(|id| *id == script_id) {
                     self.script_queue.remove(pos);
@@ -888,6 +903,18 @@ impl GameState {
         })
     }
 
+    /// The accepted gig that finishes at the next AdvanceWeek for this artist.
+    pub fn gig_finishing(&self, artist_index: usize) -> Option<&GigDef> {
+        let artist = self.artists.get(artist_index)?;
+        if artist.locked_weeks > 1 {
+            return None;
+        }
+        self.pending_gigs
+            .iter()
+            .find(|(i, _)| *i == artist_index)
+            .map(|(_, g)| g)
+    }
+
     /// Expected success ratio (score / par) before the random roll.
     pub fn gig_ratio(&self, artist_index: usize, gig: &GigDef) -> f64 {
         let (Some(artist), Some(image)) = (
@@ -1012,7 +1039,16 @@ impl GameState {
                 if is_complete {
                     use rand::Rng;
                     let roll = rand::rng().random_range(0.9..1.1);
-                    let outcome = GigOutcome::from_ratio(self.gig_ratio(*idx, gig_def) * roll);
+                    let performed = self.artists.get(*idx).and_then(|a| {
+                        self.performances
+                            .iter()
+                            .find(|(id, _)| *id == a.id)
+                            .map(|(_, s)| *s)
+                    });
+                    let ratio = self.gig_ratio(*idx, gig_def)
+                        * roll
+                        * crate::minigame::performance_factor(performed);
+                    let outcome = GigOutcome::from_ratio(ratio);
                     let artist = &mut self.artists[*idx];
                     let (rec, pop) = (artist.stats.recognition, artist.stats.popularity);
                     let pay = scheduling::complete_gig(artist, gig_def, outcome);
@@ -1060,6 +1096,7 @@ impl GameState {
         let mut logs = std::mem::take(&mut self.week_log);
         logs.sort_by_key(|w| self.artists.iter().position(|a| a.id == w.artist));
         self.last_week = logs;
+        self.performances.clear();
 
         // Aging, popularity decay, activity reset
         for artist in &mut self.artists {
@@ -1531,6 +1568,48 @@ mod tests {
         // Pay: base 50000, popularity was 48 at completion → modifier 1.0+(48-50)/200=0.99 → 49500;
         // the agency keeps its 30% commission.
         assert_eq!(game.company.balance, Money(1_000_000 + 14_850));
+    }
+
+    #[test]
+    fn the_players_performance_lifts_or_sinks_the_gig() {
+        let run = |score: f64| {
+            let mut game = default_game();
+            game.artists.push(make_artist_with_popularity(50));
+            // ratio 1.15: Success on auto, Great when nailed, Mediocre when flopped
+            let gig = GigDef {
+                duration_weeks: 1,
+                ..sample_gig()
+            };
+            let tier = gig.required_recognition_tier as usize;
+            let ratio = game.gig_ratio(0, &gig);
+            game.settings.gig_par[tier] =
+                (game.settings.gig_par[tier] as f64 * ratio / 1.15) as i32;
+            game.process_command(GameCommand::AssignGig {
+                artist_index: 0,
+                gig,
+            });
+            assert!(game.gig_finishing(0).is_some());
+            let id = game.artists[0].id;
+            game.process_command(GameCommand::PerformGig { artist: id, score });
+            game.process_command(GameCommand::AdvanceWeek);
+            assert!(game.performances.is_empty());
+            game.last_week[0].gig_outcome
+        };
+        assert_eq!(run(1.0), Some(GigOutcome::Great));
+        assert_eq!(run(0.0), Some(GigOutcome::Mediocre));
+    }
+
+    #[test]
+    fn only_a_gig_in_its_last_week_is_finishing() {
+        let mut game = default_game();
+        game.artists.push(make_artist_with_popularity(50));
+        game.process_command(GameCommand::AssignGig {
+            artist_index: 0,
+            gig: sample_gig(), // two weeks
+        });
+        assert!(game.gig_finishing(0).is_none());
+        game.process_command(GameCommand::AdvanceWeek);
+        assert!(game.gig_finishing(0).is_some());
     }
 
     #[test]
