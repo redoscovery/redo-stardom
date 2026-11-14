@@ -88,6 +88,8 @@ office_ui → city_map_ui → avg_ui → ending_ui → ceremony_ui → events_ui
 
 破產或三年期滿時排入一則 `Ending` 劇本；期滿時後面再接每位藝人的 `Epilogue` 尾聲，全部播完由 `ui/ending.rs` 顯示結局標題卡。年度大獎每個獎每年一次、只有一位得主，結果放在 `GameState.pending_ceremonies` 給典禮畫面播。存檔三格 `saves/slot{1,2,3}.ron`（秘書視窗存、主選單「繼續遊戲」選格讀），路徑和 `data/` 一樣相對於 cwd。
 
+藝名：簽約時跳出「取藝名」視窗（`panels::stage_name_modal`），`SignArtist { stage_name }` 用 `Artist::take_stage_name` 改名，本名留在 `Artist.real_name`（空字串代表沒取藝名）；名字檢查在 `GameState::stage_name_problem`（最多 6 字、不可空白或重名）。劇本 speaker 照寫本名，對話框用 `GameState::speaker_name` 顯示藝名；立繪與坐姿一律用本名查（`real_name()`／`real_name_of`），藝名由 `widgets::alias_portrait` 對到本名的立繪。
+
 合約：簽約一年（`Settings.contract_weeks`，預設 52 週），到期那週藝人進 `GameState.pending_renewals`，由 `renewal_ui` 跳出續約談判（危機與典禮之後）；藝人要求的抽成見 `recruitment::renewal_demand`（知名度越高、叛逆 ≥ 60 越低，下限 10%），可以照要求續約（`RenewContract { accept_demand: true }`，自信 +3）、堅持原條件（叛逆 +10、壓力 +5）或不續約（`ReleaseArtist`，藝人離開，依索引的 `pending_gigs`／`active_crises` 會跟著位移）。
 
 經濟：通告酬勞由公司依藝人的 `commission_rate` 抽成入帳（`game::company_cut`），打工收入全額入帳；每週扣 `base_weekly_upkeep`（房租）加辦公室等級的維護費。數值依據見 `docs/balance.md`。
@@ -120,7 +122,7 @@ data/
 ## Testing
 
 ```bash
-cargo test --workspace          # 198 tests
+cargo test --workspace          # 200 tests
 cargo test -p stardom-core      # 只跑 core（不必編 Bevy，快很多）
 cargo test -p stardom-core daily::           # 跑單一模組
 cargo test -p stardom-core contract_runs_out_and_waits_for_renewal  # 跑單一測試

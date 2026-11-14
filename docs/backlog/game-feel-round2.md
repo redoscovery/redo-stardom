@@ -30,6 +30,7 @@ created: 2026-11-14
 - [x] 資料編輯器截圖巡覽（`STARDOM_EDITOR_SHOTS`），修正缺字（多個系統字型串成 fallback）
 - [x] 字型缺字測試（`glyphs`）：遊戲文字目前 0 缺字
 - [x] 音效：`tools/sfx.py` 合成 9 種 SE，UI 經 egui context 排播放，秘書視窗可關
+- [x] 簽約時取藝名：本名留在 `Artist.real_name`，劇本照寫本名、對話框顯示藝名，立繪照本名查
 - [ ] 經濟：擴充通告後「訓練＋通告」三年資金只有起始的 1.07 倍（見 `docs/balance.md`「還沒解決」）
 
 ## 下一步
