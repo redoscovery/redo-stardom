@@ -32,6 +32,14 @@ cargo run -p redo-stardom   # 在 repo 根目錄執行
 - 存檔有三格，在辦公室點秘書存檔，主選單「繼續遊戲」讀取
 - 秘書視窗可以開關音效、音樂、小遊戲，以及切換本週行程的播放方式
 
+## 試玩測試要看的文件
+
+目前在試玩階段，請依序看：
+
+1. [`docs/playtest.md`](docs/playtest.md)：**試玩清單**（要玩、要檢查的項目）、**要決定的事**、快速測試與調整的方法，最後有回饋紀錄區
+2. [`docs/sfx.md`](docs/sfx.md)：**音效清單**，9 種音效各在哪裡播放、怎麼換成自己的素材
+3. [`docs/bgm.md`](docs/bgm.md)：**背景音樂清單**，每個畫面要什麼曲子、怎麼放進遊戲
+
 ## 測試與調整
 
 ```bash
@@ -48,6 +56,7 @@ cargo test --workspace
 - [`docs/playtest.md`](docs/playtest.md)：試玩清單、快速測試與調整方法
 - [`docs/architecture.md`](docs/architecture.md)：架構總覽
 - [`docs/balance.md`](docs/balance.md)：數值目標與平衡模擬
+- [`docs/sfx.md`](docs/sfx.md)：音效清單與替換方式
 - [`docs/bgm.md`](docs/bgm.md)：背景音樂曲目清單
 - [`docs/superpowers/specs/`](docs/superpowers/specs/)：設計規格
 - [`docs/screenshots/`](docs/screenshots/)：畫面演進
