@@ -5,6 +5,7 @@
 
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use bevy_egui::EguiContexts;
 
 use stardom_core::game::GameCommand;
 
@@ -84,6 +85,7 @@ fn tour(
     mut ending: ResMut<EndingCard>,
     mut clock: ResMut<CeremonyClock>,
     catalogs: Option<Res<GameCatalogs>>,
+    mut contexts: EguiContexts,
     mut exit: MessageWriter<AppExit>,
 ) {
     tour.frame += 1;
@@ -233,6 +235,7 @@ fn tour(
                     g.command(GameCommand::SignArtist {
                         prospect_index: 0,
                         commission_adjustment: 0,
+                        stage_name: None,
                     });
                     if g.0.artists.len() == before {
                         break;
@@ -323,6 +326,32 @@ fn tour(
             }
         }
         36 => shot(&mut commands, &dir, "19-renewal"),
+        37 => {
+            // Signing a prospect: the stage-name box.
+            if let Some(g) = game.as_mut() {
+                g.0.pending_renewals.clear();
+                g.0.company.max_artists = 8;
+                let found = g.0.prospects.first().map(|p| {
+                    (
+                        p.location.clone(),
+                        p.definition.id,
+                        p.definition.name.clone(),
+                    )
+                });
+                if let Some((slug, id, name)) = found {
+                    *scene = CurrentScene::Map;
+                    g.command(GameCommand::LeaveLocation);
+                    visit(g, &mut scene, &slug, Some(&slug));
+                    finish_scripts(g);
+                    dialogue.reset();
+                    dialogue.panel = LocationPanel::Recruit;
+                    if let Ok(ctx) = contexts.ctx_mut() {
+                        crate::ui::panels::start_naming(ctx, id, &name);
+                    }
+                }
+            }
+        }
+        38 => shot(&mut commands, &dir, "20-stage-name"),
         _ => {
             exit.write(AppExit::Success);
         }

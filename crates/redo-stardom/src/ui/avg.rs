@@ -96,14 +96,19 @@ pub fn avg_ui(
             return;
         };
         // `{name}` in any_artist events becomes the cast artist's name.
+        // Scripts name artists by their real name (or, via `{name}`, by the
+        // name shown); the box shows the stage name, the portrait follows
+        // the real name.
         let speaker = game.0.script_text(sid, &node.speaker);
+        let real = game.0.real_name_of(&speaker);
+        let speaker = game.0.speaker_name(&real);
         let text = game.0.script_text(sid, &node.text);
         let choices: Vec<String> = node
             .choices
             .iter()
             .map(|c| game.0.script_text(sid, &c.label))
             .collect();
-        if let Some(slug) = layouts.characters.slug(&speaker) {
+        if let Some(slug) = layouts.characters.slug(&real) {
             dlg.portrait = Some(slug.to_string());
         }
         // An event picture replaces the standing portrait.

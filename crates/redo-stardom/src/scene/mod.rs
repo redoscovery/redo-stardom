@@ -377,7 +377,7 @@ fn animate_seats(
             .0
             .artists
             .get(idx)
-            .and_then(|a| layouts.characters.slug(&a.name));
+            .and_then(|a| layouts.characters.slug(a.real_name()));
         match (seat_pose(&game, &plan, idx), slug) {
             (Some(pose), Some(slug)) => {
                 let path = format!("sprites/characters/{slug}-seated.png");

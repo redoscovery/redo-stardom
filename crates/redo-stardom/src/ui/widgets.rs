@@ -22,6 +22,16 @@ pub fn register_portrait(name: &str, texture: egui::TextureId, size: Vec2) {
     }
 }
 
+/// Let `alias` (a stage name) show the portrait registered for `name`.
+pub fn alias_portrait(alias: &str, name: &str) {
+    if let Ok(mut map) = PORTRAITS.write()
+        && !map.contains_key(alias)
+        && let Some(entry) = map.get(name).copied()
+    {
+        map.insert(alias.to_string(), entry);
+    }
+}
+
 fn portrait_texture(name: &str) -> Option<(egui::TextureId, Vec2)> {
     PORTRAITS.read().ok()?.get(name).copied()
 }

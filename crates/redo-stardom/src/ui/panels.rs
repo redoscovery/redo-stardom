@@ -2,11 +2,12 @@ use bevy::prelude::*;
 use bevy_egui::egui;
 use stardom_core::artist::Artist;
 use stardom_core::company::OfficeTier;
-use stardom_core::game::GameCommand;
+use stardom_core::game::{GameCommand, MAX_STAGE_NAME_CHARS};
 use stardom_core::gig::{GigCategory, GigDef, GigOutcome};
 use stardom_core::office;
 use stardom_core::persona::ImageTag;
-use stardom_core::types::Activity;
+use stardom_core::recruitment::ArtistProspect;
+use stardom_core::types::{Activity, ArtistId};
 
 use crate::data_loading::GameCatalogs;
 use crate::game_bridge::GameWorld;
@@ -927,16 +928,109 @@ pub(crate) fn recruit_panel(ui: &mut egui::Ui, game: &mut GameWorld, indices: &[
                 } else if artist_count >= max_artists {
                     widgets::game_button(ui, "名額已滿", NAVY_LIGHT, false);
                 } else if widgets::game_button(ui, "♥ 簽約", ROSE, true).clicked() {
-                    pending_cmd = Some(GameCommand::SignArtist {
-                        prospect_index: i,
-                        commission_adjustment: 0,
-                    });
+                    start_naming(ui.ctx(), def.id, &def.name);
                 }
             });
         });
     });
 
+    if pending_cmd.is_none() {
+        pending_cmd = stage_name_modal(ui.ctx(), game, &prospects);
+    }
     if let Some(cmd) = pending_cmd {
         game.command(cmd);
     }
+}
+
+/// The prospect being named at signing and the name typed so far.
+type Naming = Option<(ArtistId, String)>;
+
+fn stage_name_id() -> egui::Id {
+    egui::Id::new("stage_name")
+}
+
+/// Open the "取藝名" box for a prospect, starting from their real name.
+pub(crate) fn start_naming(ctx: &egui::Context, id: ArtistId, real_name: &str) {
+    let naming: Naming = Some((id, real_name.to_string()));
+    ctx.data_mut(|d| d.insert_temp(stage_name_id(), naming));
+}
+
+/// "取藝名" at signing: sign under the real name, or under the name typed in.
+fn stage_name_modal(
+    ctx: &egui::Context,
+    game: &GameWorld,
+    prospects: &[ArtistProspect],
+) -> Option<GameCommand> {
+    let (id, mut typed) = ctx.data(|d| d.get_temp::<Naming>(stage_name_id()))??;
+    let index = prospects.iter().position(|p| p.definition.id == id)?;
+    let real = &prospects[index].definition.name;
+    let mut choice: Option<Option<String>> = None;
+    let mut close = false;
+    egui::Modal::new(stage_name_id())
+        .frame(
+            egui::Frame::new()
+                .fill(NAVY)
+                .inner_margin(egui::Margin::same(16)),
+        )
+        .show(ctx, |ui| {
+            ui.set_width(360.0);
+            ui.label(
+                egui::RichText::new("取藝名")
+                    .font(theme::font(FONT_BIG))
+                    .color(GOLD),
+            );
+            ui.add_space(6.0);
+            ui.label(
+                egui::RichText::new(format!(
+                    "{real}要用什麼名字出道？藝名最多 {MAX_STAGE_NAME_CHARS} 個字。"
+                ))
+                .color(TEXT),
+            );
+            ui.add_space(6.0);
+            ui.add(
+                egui::TextEdit::singleline(&mut typed)
+                    .font(theme::font(FONT_HEADING))
+                    .char_limit(MAX_STAGE_NAME_CHARS)
+                    .desired_width(200.0),
+            );
+            let font = theme::font(FONT_BODY);
+            let problem = game.0.stage_name_problem(&typed).or_else(|| {
+                (!ui.fonts_mut(|f| f.has_glyphs(&font, typed.trim())))
+                    .then_some("有字寫不出來，換個字吧")
+            });
+            let same = typed.trim() == real;
+            ui.add_space(2.0);
+            let note = match problem {
+                Some(p) if !same => egui::RichText::new(p).color(DOWN),
+                _ => egui::RichText::new(" "),
+            };
+            ui.label(note);
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if widgets::game_button(ui, "用本名簽約", ROSE, true).clicked() {
+                    choice = Some(None);
+                }
+                let ok = problem.is_none() && !same;
+                if widgets::game_button(ui, "用藝名簽約", ROSE, ok).clicked() {
+                    choice = Some(Some(typed.trim().to_string()));
+                }
+                if widgets::game_button(ui, "再想想", NAVY_LIGHT, true).clicked() {
+                    close = true;
+                }
+            });
+        });
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        close = true;
+    }
+    let state: Naming = if close || choice.is_some() {
+        None
+    } else {
+        Some((id, typed))
+    };
+    ctx.data_mut(|d| d.insert_temp(stage_name_id(), state));
+    choice.map(|stage_name| GameCommand::SignArtist {
+        prospect_index: index,
+        commission_adjustment: 0,
+        stage_name,
+    })
 }

@@ -36,7 +36,10 @@ impl Plugin for UiPlugin {
         // Main menu (only in MainMenu state)
         app.add_plugins(main_menu::MainMenuPlugin);
         app.add_systems(OnEnter(AppState::InGame), reset_session);
-        app.add_systems(Update, (register_portraits, register_event_cgs));
+        app.add_systems(
+            Update,
+            (register_portraits, alias_stage_names, register_event_cgs),
+        );
 
         // InGame overlays on top of the pixel scene. Each system returns early
         // when its scene is not active; modals (events, week report) come last.
@@ -108,6 +111,16 @@ fn register_portraits(
         widgets::register_portrait(name, texture, size);
         false
     });
+}
+
+/// Artists signed under a stage name show their real-name portrait.
+fn alias_stage_names(game: Option<Res<GameWorld>>) {
+    let Some(game) = game else { return };
+    for a in &game.0.artists {
+        if a.name != a.real_name() {
+            widgets::alias_portrait(&a.name, a.real_name());
+        }
+    }
 }
 
 /// Hand the event pictures named by the script catalog, and the weekly
