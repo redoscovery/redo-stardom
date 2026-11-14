@@ -24,23 +24,45 @@ pub enum MiniGameKind {
     Pose,
     /// 走位: stop the sliding marker on the tape mark.
     Mark,
+    /// 簽名會: mash to sign for as many fans as possible.
+    Autograph,
+    /// 記者會: pick the right answer to each reporter's question.
+    Press,
+    /// 閃避狗仔: step out of the lane before the camera flashes.
+    Dodge,
+    /// 趕場: tell the taxi driver which way to go at each crossroads.
+    Dash,
 }
 
 impl MiniGameKind {
-    pub const ALL: [MiniGameKind; 4] = [
+    pub const ALL: [MiniGameKind; 8] = [
         MiniGameKind::Rhythm,
         MiniGameKind::Buzzer,
         MiniGameKind::Pose,
         MiniGameKind::Mark,
+        MiniGameKind::Autograph,
+        MiniGameKind::Press,
+        MiniGameKind::Dodge,
+        MiniGameKind::Dash,
     ];
 
-    pub fn for_category(category: GigCategory) -> Self {
+    /// The games a gig category can be played as.
+    pub fn choices(category: GigCategory) -> &'static [MiniGameKind] {
+        use MiniGameKind::*;
         match category {
-            GigCategory::Music | GigCategory::Creative => MiniGameKind::Rhythm,
-            GigCategory::Variety => MiniGameKind::Buzzer,
-            GigCategory::Modeling | GigCategory::Endorsement => MiniGameKind::Pose,
-            GigCategory::FilmTv => MiniGameKind::Mark,
+            GigCategory::Music => &[Rhythm, Dash],
+            GigCategory::Creative => &[Rhythm, Press],
+            GigCategory::Variety => &[Buzzer, Press],
+            GigCategory::Modeling => &[Pose, Dodge],
+            GigCategory::Endorsement => &[Autograph, Pose],
+            GigCategory::FilmTv => &[Mark, Dodge],
         }
+    }
+
+    /// One of the category's games, picked by `roll`.
+    pub fn for_category(category: GigCategory, roll: u64) -> Self {
+        let choices = Self::choices(category);
+        choices[(roll % choices.len() as u64) as usize]
     }
 
     pub fn title(self) -> &'static str {
@@ -49,6 +71,10 @@ impl MiniGameKind {
             MiniGameKind::Buzzer => "搶答",
             MiniGameKind::Pose => "擺姿勢",
             MiniGameKind::Mark => "走位",
+            MiniGameKind::Autograph => "簽名會",
+            MiniGameKind::Press => "記者會",
+            MiniGameKind::Dodge => "閃避狗仔",
+            MiniGameKind::Dash => "趕場",
         }
     }
 
@@ -59,6 +85,10 @@ impl MiniGameKind {
             MiniGameKind::Buzzer => "燈一亮就按空白鍵！",
             MiniGameKind::Pose => "記住攝影師的指示，照順序按方向鍵！",
             MiniGameKind::Mark => "在記號上按空白鍵停住！",
+            MiniGameKind::Autograph => "狂按空白鍵，幫排隊的歌迷簽名！",
+            MiniGameKind::Press => "用方向鍵挑最得體的回答！",
+            MiniGameKind::Dodge => "用左右鍵閃開閃光燈！",
+            MiniGameKind::Dash => "照路牌按方向鍵，紅燈按下！",
         }
     }
 }
@@ -418,7 +448,8 @@ pub struct Mark {
     pub pause: f64,
     /// Seconds into the current take.
     pub elapsed: f64,
-    dir: f64,
+    /// Walking direction: 1 toward the right, -1 back.
+    pub dir: f64,
     speed: f64,
     tolerance: f64,
     rng: StdRng,
@@ -496,6 +527,395 @@ impl Mark {
     }
 }
 
+// ── 簽名會 ──
+
+#[derive(Debug, Clone)]
+pub struct Autograph {
+    pub time: f64,
+    /// Presses on the autograph being signed now.
+    pub strokes: u32,
+    pub signed: u32,
+    /// Presses per autograph.
+    pub per_sign: u32,
+}
+
+impl Autograph {
+    pub const DURATION: f64 = 8.0;
+    /// Autographs for full marks.
+    pub const TARGET: u32 = 10;
+
+    pub fn new(ease: f64) -> Self {
+        Self {
+            time: 0.0,
+            strokes: 0,
+            signed: 0,
+            per_sign: 6 - (2.0 * ease).round() as u32,
+        }
+    }
+
+    pub fn update(&mut self, dt: f64) {
+        self.time += dt;
+    }
+
+    pub fn press(&mut self) {
+        if self.done() {
+            return;
+        }
+        self.strokes += 1;
+        if self.strokes >= self.per_sign {
+            self.strokes = 0;
+            self.signed += 1;
+        }
+    }
+
+    pub fn done(&self) -> bool {
+        self.time >= Self::DURATION
+    }
+
+    pub fn score(&self) -> f64 {
+        (self.signed as f64 / Self::TARGET as f64).min(1.0)
+    }
+}
+
+// ── 記者會 ──
+
+/// A reporter's question and three answers with their points.
+pub struct Question {
+    pub ask: &'static str,
+    pub answers: [(&'static str, f64); 3],
+}
+
+pub const QUESTIONS: [Question; 8] = [
+    Question {
+        ask: "聽說你最近和某位歌手走得很近？",
+        answers: [
+            ("我們只是好朋友，一起為工作努力。", 1.0),
+            ("這是私事，不方便回答。", 0.5),
+            ("關你什麼事！", 0.0),
+        ],
+    },
+    Question {
+        ask: "這次的新作品有什麼賣點？",
+        answers: [
+            ("每個細節都是用心準備的，請大家多多支持！", 1.0),
+            ("看了就知道。", 0.5),
+            ("我也不太清楚，去問公司吧。", 0.0),
+        ],
+    },
+    Question {
+        ask: "有人說你只是靠外表走紅？",
+        answers: [
+            ("我會用作品證明自己。", 1.0),
+            ("謝謝誇獎我好看。", 0.5),
+            ("說這種話的人是在嫉妒吧。", 0.0),
+        ],
+    },
+    Question {
+        ask: "出道到現在，最辛苦的是什麼？",
+        answers: [
+            ("每天練到很晚，但看到大家的支持就值得了。", 1.0),
+            ("都還好啦。", 0.5),
+            ("最辛苦的是應付你們記者。", 0.0),
+        ],
+    },
+    Question {
+        ask: "對其他新人有什麼看法？",
+        answers: [
+            ("大家都很優秀，我要向他們學習。", 1.0),
+            ("沒什麼特別的看法。", 0.5),
+            ("他們根本不是我的對手。", 0.0),
+        ],
+    },
+    Question {
+        ask: "今年有什麼目標？",
+        answers: [
+            ("希望能站上年底的頒獎典禮！", 1.0),
+            ("走一步算一步吧。", 0.5),
+            ("目標？我從來沒想過。", 0.0),
+        ],
+    },
+    Question {
+        ask: "傳聞你要跳槽到別家公司？",
+        answers: [
+            ("我很感謝公司的照顧，沒有這個打算。", 1.0),
+            ("合約的事我不清楚。", 0.5),
+            ("條件好的話也不是不行。", 0.0),
+        ],
+    },
+    Question {
+        ask: "可以說說你的理想對象嗎？",
+        answers: [
+            ("現在只想專心工作。", 1.0),
+            ("個性好的人吧。", 0.5),
+            ("不會問這種問題的人。", 0.0),
+        ],
+    },
+];
+
+/// Answer slots, left to right, and the keys that pick them.
+pub const PRESS_KEYS: [Arrow; 3] = [Arrow::Left, Arrow::Up, Arrow::Right];
+
+#[derive(Debug, Clone)]
+pub struct Press {
+    /// Indices into [`QUESTIONS`].
+    pub questions: Vec<usize>,
+    /// For each question, which answer sits in each slot.
+    pub orders: Vec<[usize; 3]>,
+    /// Points per answered question, and the slot picked (None = ran out of time).
+    pub results: Vec<(f64, Option<usize>)>,
+    /// Time on the current question; negative while pausing.
+    pub time: f64,
+    pub limit: f64,
+}
+
+impl Press {
+    pub const ROUNDS: usize = 3;
+
+    pub fn new(seed: u64, ease: f64) -> Self {
+        let mut rng = StdRng::seed_from_u64(seed);
+        let mut questions: Vec<usize> = (0..QUESTIONS.len()).collect();
+        for i in (1..questions.len()).rev() {
+            questions.swap(i, rng.random_range(0..=i));
+        }
+        questions.truncate(Self::ROUNDS);
+        let orders = (0..Self::ROUNDS)
+            .map(|_| {
+                let mut o = [0, 1, 2];
+                for i in (1..3).rev() {
+                    o.swap(i, rng.random_range(0..=i));
+                }
+                o
+            })
+            .collect();
+        Self {
+            questions,
+            orders,
+            results: vec![],
+            time: 0.0,
+            limit: 5.0 + 3.0 * ease,
+        }
+    }
+
+    /// The question being asked and its answers in slot order.
+    pub fn current(&self) -> Option<(&'static Question, [usize; 3])> {
+        let i = self.results.len();
+        Some((&QUESTIONS[*self.questions.get(i)?], self.orders[i]))
+    }
+
+    fn answer(&mut self, slot: Option<usize>) {
+        let Some((q, order)) = self.current() else {
+            return;
+        };
+        let points = slot.map_or(0.0, |s| q.answers[order[s]].1);
+        self.results.push((points, slot));
+        self.time = -PAUSE * 1.5;
+    }
+
+    pub fn update(&mut self, dt: f64) {
+        if self.done() {
+            return;
+        }
+        self.time += dt;
+        if self.time > self.limit {
+            self.answer(None);
+        }
+    }
+
+    pub fn press(&mut self, arrow: Arrow) {
+        if self.done() || self.time < 0.0 {
+            return;
+        }
+        if let Some(slot) = PRESS_KEYS.iter().position(|k| *k == arrow) {
+            self.answer(Some(slot));
+        }
+    }
+
+    pub fn done(&self) -> bool {
+        self.results.len() >= Self::ROUNDS
+    }
+
+    pub fn score(&self) -> f64 {
+        self.results.iter().map(|(p, _)| p).sum::<f64>() / Self::ROUNDS as f64
+    }
+}
+
+// ── 閃避狗仔 ──
+
+#[derive(Debug, Clone)]
+pub struct Flash {
+    /// When the camera fires.
+    pub time: f64,
+    /// Lanes aimed at; chosen when the warning starts (the artist's lane,
+    /// and with `second` another one too).
+    pub lanes: Vec<usize>,
+    second: Option<usize>,
+    /// Whether the artist got caught (once fired).
+    pub caught: Option<bool>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Dodge {
+    pub time: f64,
+    /// The artist's lane, 0..LANES.
+    pub lane: usize,
+    pub flashes: Vec<Flash>,
+    /// Seconds of warning before a flash.
+    pub warning: f64,
+}
+
+impl Dodge {
+    pub const LANES: usize = 3;
+    pub const FLASHES: usize = 10;
+
+    pub fn new(seed: u64, ease: f64) -> Self {
+        let mut rng = StdRng::seed_from_u64(seed);
+        let mut t = 1.5;
+        let flashes = (0..Self::FLASHES)
+            .map(|i| {
+                // later on, two photographers fire at once
+                let second = (i >= 5).then(|| rng.random_range(1..Self::LANES));
+                let f = Flash {
+                    time: t,
+                    lanes: vec![],
+                    second,
+                    caught: None,
+                };
+                t += rng.random_range(0.8..1.1);
+                f
+            })
+            .collect();
+        Self {
+            time: 0.0,
+            lane: 1,
+            flashes,
+            warning: 0.55 + 0.35 * ease,
+        }
+    }
+
+    /// Lanes being aimed at right now (warning shown).
+    pub fn aimed(&self) -> Vec<usize> {
+        self.flashes
+            .iter()
+            .filter(|f| f.caught.is_none() && self.time >= f.time - self.warning)
+            .flat_map(|f| f.lanes.iter().copied())
+            .collect()
+    }
+
+    pub fn update(&mut self, dt: f64) {
+        self.time += dt;
+        for f in &mut self.flashes {
+            // the photographers aim where the artist is when they spot them
+            if f.lanes.is_empty() && self.time >= f.time - self.warning {
+                f.lanes.push(self.lane);
+                if let Some(off) = f.second {
+                    f.lanes.push((self.lane + off) % Self::LANES);
+                }
+            }
+            if f.caught.is_none() && self.time >= f.time {
+                f.caught = Some(f.lanes.contains(&self.lane));
+            }
+        }
+    }
+
+    pub fn press(&mut self, arrow: Arrow) {
+        match arrow {
+            Arrow::Left => self.lane = self.lane.saturating_sub(1),
+            Arrow::Right => self.lane = (self.lane + 1).min(Self::LANES - 1),
+            _ => {}
+        }
+    }
+
+    pub fn done(&self) -> bool {
+        self.flashes
+            .last()
+            .is_some_and(|f| self.time > f.time + 0.6)
+    }
+
+    pub fn score(&self) -> f64 {
+        let dodged = self
+            .flashes
+            .iter()
+            .filter(|f| f.caught == Some(false))
+            .count();
+        dodged as f64 / Self::FLASHES as f64
+    }
+}
+
+// ── 趕場 ──
+
+#[derive(Debug, Clone)]
+pub struct Dash {
+    /// The sign at each crossroads: a turn, straight on, or Down for a red light.
+    pub signs: Vec<Arrow>,
+    /// Points per crossroads passed and the key given (None = said nothing).
+    pub results: Vec<(f64, Option<Arrow>)>,
+    /// Time approaching the current crossroads; negative while pausing.
+    pub time: f64,
+    /// Seconds from seeing the sign to reaching the crossroads.
+    pub approach: f64,
+}
+
+impl Dash {
+    pub const CROSSROADS: usize = 6;
+
+    pub fn new(seed: u64, ease: f64) -> Self {
+        let mut rng = StdRng::seed_from_u64(seed);
+        let signs = (0..Self::CROSSROADS)
+            .map(|_| Arrow::random(&mut rng))
+            .collect();
+        Self {
+            signs,
+            results: vec![],
+            time: 0.0,
+            approach: 1.3 + 0.7 * ease,
+        }
+    }
+
+    pub fn sign(&self) -> Option<Arrow> {
+        self.signs.get(self.results.len()).copied()
+    }
+
+    /// How close the taxi is to the crossroads, 0..=1.
+    pub fn progress(&self) -> f64 {
+        (self.time / self.approach).clamp(0.0, 1.0)
+    }
+
+    fn pass(&mut self, key: Option<Arrow>) {
+        let points = if key.is_some() && key == self.sign() {
+            1.0
+        } else {
+            0.0
+        };
+        self.results.push((points, key));
+        self.time = -PAUSE;
+    }
+
+    pub fn update(&mut self, dt: f64) {
+        if self.done() {
+            return;
+        }
+        self.time += dt;
+        if self.time >= self.approach {
+            self.pass(None);
+        }
+    }
+
+    pub fn press(&mut self, arrow: Arrow) {
+        if self.done() || self.time < 0.0 {
+            return;
+        }
+        self.pass(Some(arrow));
+    }
+
+    pub fn done(&self) -> bool {
+        self.results.len() >= Self::CROSSROADS
+    }
+
+    pub fn score(&self) -> f64 {
+        self.results.iter().map(|(p, _)| p).sum::<f64>() / Self::CROSSROADS as f64
+    }
+}
+
 // ── Any game ──
 
 #[derive(Debug, Clone)]
@@ -504,6 +924,10 @@ pub enum MiniGame {
     Buzzer(Buzzer),
     Pose(Pose),
     Mark(Mark),
+    Autograph(Autograph),
+    Press(Press),
+    Dodge(Dodge),
+    Dash(Dash),
 }
 
 impl MiniGame {
@@ -514,6 +938,10 @@ impl MiniGame {
             MiniGameKind::Buzzer => MiniGame::Buzzer(Buzzer::new(seed, ease)),
             MiniGameKind::Pose => MiniGame::Pose(Pose::new(seed, ease)),
             MiniGameKind::Mark => MiniGame::Mark(Mark::new(seed, ease)),
+            MiniGameKind::Autograph => MiniGame::Autograph(Autograph::new(ease)),
+            MiniGameKind::Press => MiniGame::Press(Press::new(seed, ease)),
+            MiniGameKind::Dodge => MiniGame::Dodge(Dodge::new(seed, ease)),
+            MiniGameKind::Dash => MiniGame::Dash(Dash::new(seed, ease)),
         }
     }
 
@@ -523,6 +951,10 @@ impl MiniGame {
             MiniGame::Buzzer(_) => MiniGameKind::Buzzer,
             MiniGame::Pose(_) => MiniGameKind::Pose,
             MiniGame::Mark(_) => MiniGameKind::Mark,
+            MiniGame::Autograph(_) => MiniGameKind::Autograph,
+            MiniGame::Press(_) => MiniGameKind::Press,
+            MiniGame::Dodge(_) => MiniGameKind::Dodge,
+            MiniGame::Dash(_) => MiniGameKind::Dash,
         }
     }
 
@@ -532,6 +964,10 @@ impl MiniGame {
             MiniGame::Buzzer(g) => g.update(dt),
             MiniGame::Pose(g) => g.update(dt),
             MiniGame::Mark(g) => g.update(dt),
+            MiniGame::Autograph(g) => g.update(dt),
+            MiniGame::Press(g) => g.update(dt),
+            MiniGame::Dodge(g) => g.update(dt),
+            MiniGame::Dash(g) => g.update(dt),
         }
     }
 
@@ -541,6 +977,10 @@ impl MiniGame {
             (MiniGame::Pose(g), Key::Arrow(a)) => g.press(a),
             (MiniGame::Buzzer(g), Key::Action) => g.press(),
             (MiniGame::Mark(g), Key::Action) => g.press(),
+            (MiniGame::Autograph(g), Key::Action) => g.press(),
+            (MiniGame::Press(g), Key::Arrow(a)) => g.press(a),
+            (MiniGame::Dodge(g), Key::Arrow(a)) => g.press(a),
+            (MiniGame::Dash(g), Key::Arrow(a)) => g.press(a),
             _ => {}
         }
     }
@@ -551,6 +991,10 @@ impl MiniGame {
             MiniGame::Buzzer(g) => g.done(),
             MiniGame::Pose(g) => g.done(),
             MiniGame::Mark(g) => g.done(),
+            MiniGame::Autograph(g) => g.done(),
+            MiniGame::Press(g) => g.done(),
+            MiniGame::Dodge(g) => g.done(),
+            MiniGame::Dash(g) => g.done(),
         }
     }
 
@@ -560,6 +1004,10 @@ impl MiniGame {
             MiniGame::Buzzer(g) => g.score(),
             MiniGame::Pose(g) => g.score(),
             MiniGame::Mark(g) => g.score(),
+            MiniGame::Autograph(g) => g.score(),
+            MiniGame::Press(g) => g.score(),
+            MiniGame::Dodge(g) => g.score(),
+            MiniGame::Dash(g) => g.score(),
         }
     }
 }
@@ -584,8 +1032,19 @@ mod tests {
     #[test]
     fn every_category_has_a_game() {
         for c in GigCategory::ALL {
-            let kind = MiniGameKind::for_category(c);
-            assert!(MiniGameKind::ALL.contains(&kind));
+            for roll in 0..4 {
+                let kind = MiniGameKind::for_category(c, roll);
+                assert!(MiniGameKind::choices(c).contains(&kind));
+            }
+        }
+        // and every game turns up for some category
+        for kind in MiniGameKind::ALL {
+            assert!(
+                GigCategory::ALL
+                    .iter()
+                    .any(|c| MiniGameKind::choices(*c).contains(&kind)),
+                "{kind:?}"
+            );
         }
     }
 
@@ -731,6 +1190,118 @@ mod tests {
         // no second stop during the pause
         m.press();
         assert_eq!(m.results.len(), 1);
+    }
+
+    #[test]
+    fn autograph_counts_signatures_and_stops_at_the_bell() {
+        let mut a = Autograph::new(0.0);
+        for _ in 0..12 {
+            a.press();
+        }
+        assert_eq!(a.signed, 2);
+        a.update(Autograph::DURATION);
+        a.press();
+        assert_eq!(a.strokes, 0);
+        assert!((a.score() - 0.2).abs() < 1e-9);
+        // a star needs fewer strokes per autograph
+        assert!(Autograph::new(1.0).per_sign < Autograph::new(0.0).per_sign);
+    }
+
+    #[test]
+    fn press_scores_the_answer_in_the_picked_slot() {
+        let mut p = Press::new(11, 0.0);
+        let (q, order) = p.current().unwrap();
+        let best = (0..3).find(|s| q.answers[order[*s]].1 == 1.0).unwrap();
+        p.press(PRESS_KEYS[best]);
+        assert_eq!(p.results[0].0, 1.0);
+        // ignored while the reaction shows
+        p.press(Arrow::Left);
+        assert_eq!(p.results.len(), 1);
+        // the worst answer scores nothing; silence too
+        p.update(PAUSE * 1.5);
+        let (q, order) = p.current().unwrap();
+        let worst = (0..3).find(|s| q.answers[order[*s]].1 == 0.0).unwrap();
+        p.press(PRESS_KEYS[worst]);
+        p.update(PAUSE * 1.5);
+        p.update(p.limit + 0.01);
+        assert_eq!(p.results.len(), 3);
+        assert!((p.score() - 1.0 / 3.0).abs() < 1e-9);
+        // three different questions
+        let mut qs = p.questions.clone();
+        qs.dedup();
+        assert_eq!(qs.len(), 3);
+    }
+
+    #[test]
+    fn every_question_has_one_best_and_one_worst_answer() {
+        for q in &QUESTIONS {
+            let mut pts: Vec<f64> = q.answers.iter().map(|a| a.1).collect();
+            pts.sort_by(f64::total_cmp);
+            assert_eq!(pts, vec![0.0, 0.5, 1.0], "{}", q.ask);
+        }
+    }
+
+    #[test]
+    fn dodge_catches_only_the_artist_in_the_aimed_lane() {
+        let mut d = Dodge::new(3, 0.0);
+        let first = d.flashes[0].time;
+        d.lane = 2;
+        d.update(first - d.warning);
+        assert_eq!(d.aimed(), vec![2]);
+        d.update(d.warning);
+        assert_eq!(d.flashes[0].caught, Some(true));
+        // later flashes: always stand where none is aimed
+        let mut g = MiniGame::Dodge(d);
+        run_until(&mut g, |g| {
+            if let MiniGame::Dodge(d) = g {
+                let aimed = d.aimed();
+                if let Some(safe) = (0..Dodge::LANES).find(|l| !aimed.contains(l)) {
+                    d.lane = safe;
+                }
+            }
+        });
+        assert!((g.score() - 0.9).abs() < 1e-9, "{}", g.score());
+    }
+
+    #[test]
+    fn dodge_stepping_aside_in_time_escapes() {
+        let mut d = Dodge::new(3, 0.0);
+        let first = d.flashes[0].time;
+        d.update(first - d.warning + 0.01);
+        assert_eq!(d.aimed(), vec![1]);
+        d.press(Arrow::Left);
+        d.update(d.warning);
+        assert_eq!(d.flashes[0].caught, Some(false));
+    }
+
+    #[test]
+    fn dodge_moves_one_lane_and_stays_on_the_street() {
+        let mut d = Dodge::new(3, 0.0);
+        d.press(Arrow::Left);
+        d.press(Arrow::Left);
+        assert_eq!(d.lane, 0);
+        d.press(Arrow::Right);
+        d.press(Arrow::Right);
+        d.press(Arrow::Right);
+        assert_eq!(d.lane, Dodge::LANES - 1);
+    }
+
+    #[test]
+    fn dash_scores_the_right_call_at_each_crossroads() {
+        let mut d = Dash::new(8, 0.0);
+        let sign = d.sign().unwrap();
+        d.press(sign);
+        assert_eq!(d.results[0].0, 1.0);
+        d.update(PAUSE);
+        let wrong = Arrow::ALL
+            .into_iter()
+            .find(|a| Some(*a) != d.sign())
+            .unwrap();
+        d.press(wrong);
+        assert_eq!(d.results[1].0, 0.0);
+        d.update(PAUSE);
+        d.update(d.approach);
+        assert_eq!(d.results[2], (0.0, None));
     }
 
     #[test]

@@ -1572,10 +1572,10 @@ mod tests {
 
     #[test]
     fn the_players_performance_lifts_or_sinks_the_gig() {
-        let run = |score: f64| {
+        // `target` is the gig's ratio before the ±10% roll
+        let run = |target: f64, score: Option<f64>| {
             let mut game = default_game();
             game.artists.push(make_artist_with_popularity(50));
-            // ratio 1.15: Success on auto, Great when nailed, Mediocre when flopped
             let gig = GigDef {
                 duration_weeks: 1,
                 ..sample_gig()
@@ -1583,20 +1583,26 @@ mod tests {
             let tier = gig.required_recognition_tier as usize;
             let ratio = game.gig_ratio(0, &gig);
             game.settings.gig_par[tier] =
-                (game.settings.gig_par[tier] as f64 * ratio / 1.15) as i32;
+                (game.settings.gig_par[tier] as f64 * ratio / target) as i32;
             game.process_command(GameCommand::AssignGig {
                 artist_index: 0,
                 gig,
             });
             assert!(game.gig_finishing(0).is_some());
             let id = game.artists[0].id;
-            game.process_command(GameCommand::PerformGig { artist: id, score });
+            if let Some(score) = score {
+                game.process_command(GameCommand::PerformGig { artist: id, score });
+            }
             game.process_command(GameCommand::AdvanceWeek);
             assert!(game.performances.is_empty());
             game.last_week[0].gig_outcome
         };
-        assert_eq!(run(1.0), Some(GigOutcome::Great));
-        assert_eq!(run(0.0), Some(GigOutcome::Mediocre));
+        // nailed at 1.2: at least 1.2 × 0.9 × 1.3 ≈ 1.40, always Great
+        assert_eq!(run(1.2, Some(1.0)), Some(GigOutcome::Great));
+        // 1.0 on auto: 0.9..1.1, Success
+        assert_eq!(run(1.0, None), Some(GigOutcome::Success));
+        // flopped at 1.0: at most 1.1 × 0.7 = 0.77, Mediocre
+        assert_eq!(run(1.0, Some(0.0)), Some(GigOutcome::Mediocre));
     }
 
     #[test]
