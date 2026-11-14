@@ -126,6 +126,7 @@ cargo clippy --workspace -- -D warnings
 cargo fmt --check --all
 cargo run -p redo-stardom       # 啟動遊戲（必須在 repo 根目錄執行）
 cargo run -p stardom-editor     # 資料編輯器（同樣在 repo 根目錄執行）
+env STARDOM_EDITOR_SHOTS=<dir> cargo run -p stardom-editor  # 編輯器開幾個檔各存一張 .ppm 截圖後結束（用 magick 轉 png）
 env REDO_STARDOM_SHOTS=<dir> cargo run -p redo-stardom  # 自動巡覽各畫面並存截圖後結束
 cargo run -p stardom-core --example balance --release [局數]  # 三年平衡模擬（策略 × 單人/滿編）
 ```
