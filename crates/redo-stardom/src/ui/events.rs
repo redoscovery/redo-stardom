@@ -15,7 +15,8 @@ pub fn events_ui(
     mut game: ResMut<GameWorld>,
     report: Option<Res<WeekReport>>,
 ) {
-    if report.is_some() || game.0.active_crises.is_empty() {
+    if report.is_some() || game.0.active_crises.is_empty() || !game.0.pending_ceremonies.is_empty()
+    {
         return;
     }
     let Ok(ctx) = contexts.ctx_mut() else {

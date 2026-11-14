@@ -4,8 +4,30 @@ use stardom_core::game::{GameCommand, GameState};
 
 use crate::data_loading::{self, GameCatalogs};
 
+/// Number of save slots; files live in `saves/slotN.ron`, relative to the
+/// working directory (repo root) like `data/`.
+pub const SAVE_SLOTS: usize = 3;
+
+fn slot_path(slot: usize) -> std::path::PathBuf {
+    std::path::PathBuf::from(format!("saves/slot{}.ron", slot + 1))
+}
+
+fn read_slot(slot: usize) -> Result<GameState, String> {
+    stardom_core::save::load_from_file(&slot_path(slot)).map_err(|e| format!("{e:?}"))
+}
+
 #[derive(Resource)]
 pub struct GameWorld(pub GameState);
+
+/// Cached per-slot summaries; set to `None` after saving to re-read them.
+#[derive(Resource, Default)]
+pub struct SaveSlots(pub Option<Vec<Option<String>>>);
+
+impl SaveSlots {
+    pub fn get(&mut self) -> &[Option<String>] {
+        self.0.get_or_insert_with(GameWorld::slot_summaries)
+    }
+}
 
 impl GameWorld {
     pub fn new_game() -> (Self, GameCatalogs) {
@@ -39,6 +61,35 @@ impl GameWorld {
         state.queue_week_start_scripts();
 
         (Self(state), catalogs)
+    }
+
+    /// One line per slot describing its save (`None` = empty or unreadable).
+    pub fn slot_summaries() -> Vec<Option<String>> {
+        (0..SAVE_SLOTS)
+            .map(|slot| {
+                let g = read_slot(slot).ok()?;
+                Some(format!(
+                    "第 {} 年 {} 週・{}・藝人 {} 位",
+                    g.calendar.year,
+                    g.calendar.week,
+                    crate::ui::widgets::money(g.company.balance.0),
+                    g.artists.len()
+                ))
+            })
+            .collect()
+    }
+
+    pub fn save(&self, slot: usize) -> Result<(), String> {
+        let path = slot_path(slot);
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        stardom_core::save::save_to_file(&self.0, &path).map_err(|e| format!("{e:?}"))
+    }
+
+    /// Load a saved game; training and job catalogs are re-read from `data/`.
+    pub fn load(slot: usize) -> Result<(Self, GameCatalogs), String> {
+        Ok((Self(read_slot(slot)?), data_loading::load_catalogs()))
     }
 
     pub fn command(&mut self, cmd: GameCommand) {

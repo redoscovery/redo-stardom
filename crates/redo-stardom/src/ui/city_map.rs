@@ -8,6 +8,7 @@ use stardom_core::location::LocationService;
 use crate::game_bridge::GameWorld;
 use crate::scene::{CurrentScene, Layouts};
 
+use super::ending::EndingCard;
 use super::office::{paint_hover, screen, weekday_text};
 use super::theme::{self, *};
 use super::widgets;
@@ -17,8 +18,9 @@ pub fn city_map_ui(
     mut game: ResMut<GameWorld>,
     mut scene: ResMut<CurrentScene>,
     layouts: Res<Layouts>,
+    ending: Res<EndingCard>,
 ) {
-    if *scene != CurrentScene::Map {
+    if *scene != CurrentScene::Map || ending.is_shown() {
         return;
     }
     let Ok(ctx) = contexts.ctx_mut() else {

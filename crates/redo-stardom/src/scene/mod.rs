@@ -80,7 +80,10 @@ pub fn seat_pose(game: &GameWorld, plan: &WeekPlan, idx: usize) -> Option<SeatPo
         return None;
     }
     match plan.get(idx) {
-        Some(PlannedActivity::Job(_)) | Some(PlannedActivity::Gig(_)) => None,
+        Some(PlannedActivity::Job(_))
+        | Some(PlannedActivity::Gig(_))
+        | Some(PlannedActivity::PhotoShoot(_))
+        | Some(PlannedActivity::Trip(_)) => None,
         _ if artist.stats.stress >= 70 => Some(SeatPose::Think),
         Some(PlannedActivity::Training(_)) => Some(SeatPose::Read),
         Some(PlannedActivity::Rest) => Some(SeatPose::Sleep),
@@ -473,6 +476,8 @@ fn update_board(
                 Some(PlannedActivity::Job(_)) => Color::srgb(0.95, 0.75, 0.2),
                 Some(PlannedActivity::Gig(_)) => Color::srgb(1.0, 0.6, 0.75),
                 Some(PlannedActivity::Rest) => Color::srgb(0.45, 0.65, 0.95),
+                Some(PlannedActivity::PhotoShoot(_)) => Color::srgb(0.75, 0.55, 0.95),
+                Some(PlannedActivity::Trip(_)) => Color::srgb(0.4, 0.85, 0.6),
                 None => Color::srgb(0.75, 0.75, 0.78),
             }
         };

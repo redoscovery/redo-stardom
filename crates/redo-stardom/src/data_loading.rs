@@ -1,14 +1,17 @@
 use bevy::prelude::*;
 use stardom_core::game::GameState;
 use stardom_core::job::JobDef;
+use stardom_core::leisure::{PhotoShootDef, TripDef};
 use stardom_core::narrative::ScriptDef;
 use stardom_core::training::TrainingDef;
 
-/// Catalogs that live outside GameState (training & job defs are passed inline via GameCommand).
+/// Catalogs that live outside GameState (their defs are passed inline via GameCommand).
 #[derive(Resource, Default)]
 pub struct GameCatalogs {
     pub training: Vec<TrainingDef>,
     pub jobs: Vec<JobDef>,
+    pub photo_shoots: Vec<PhotoShootDef>,
+    pub trips: Vec<TripDef>,
 }
 
 fn try_load<T: serde::de::DeserializeOwned>(path: &str) -> Vec<T> {
@@ -58,5 +61,7 @@ pub fn load_catalogs() -> GameCatalogs {
     GameCatalogs {
         training: try_load("data/training/default_training.ron"),
         jobs: try_load("data/jobs/default_jobs.ron"),
+        photo_shoots: try_load("data/photoshoots/default_photoshoots.ron"),
+        trips: try_load("data/trips/default_trips.ron"),
     }
 }

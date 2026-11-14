@@ -8,11 +8,12 @@ use stardom_core::game::GameCommand;
 use stardom_core::office;
 
 use crate::data_loading::GameCatalogs;
-use crate::game_bridge::GameWorld;
+use crate::game_bridge::{GameWorld, SaveSlots};
 use crate::scene::{CurrentScene, Layouts, Rect4, SCALE, Secretary, seat_pose};
 
 use super::advance::execute_week;
 use super::display::office_tier_text;
+use super::ending::EndingCard;
 use super::panels;
 use super::theme::{self, *};
 use super::week_plan::WeekPlan;
@@ -162,6 +163,9 @@ pub fn office_ui(
     mut window: ResMut<OfficeWindow>,
     mut secretary: ResMut<Secretary>,
     report: Option<Res<WeekReport>>,
+    ending: Res<EndingCard>,
+    mut save_note: Local<Option<String>>,
+    mut save_slots: ResMut<SaveSlots>,
 ) {
     if *scene != CurrentScene::Office {
         return;
@@ -175,7 +179,11 @@ pub fn office_ui(
     let office_layout = &layouts.office;
     let tier = office_layout.tier(game.0.company.office_tier);
     let cutscene = !game.0.script_queue.is_empty();
-    let blocked = report.is_some() || !game.0.active_crises.is_empty() || cutscene;
+    let blocked = report.is_some()
+        || !game.0.active_crises.is_empty()
+        || !game.0.pending_ceremonies.is_empty()
+        || cutscene
+        || ending.is_shown();
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Background,
         egui::Id::new("office_overlay"),
@@ -346,15 +354,19 @@ pub fn office_ui(
                 .get(i)
                 .map(|a| a.name.clone())
                 .unwrap_or_default();
+            let mut cancel_gig = false;
             close = !game_window(ctx, &name, egui::vec2(820.0, 600.0), |ui| {
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        panels::artist_panel(ui, &game, i, &catalogs, &mut plan);
+                        cancel_gig = panels::artist_panel(ui, &game, i, &catalogs, &mut plan);
                         ui.add_space(8.0);
                         outfit_picker(ui, &mut game, i);
                     });
             });
+            if cancel_gig {
+                game.command(GameCommand::CancelGig { artist_index: i });
+            }
         }
         OfficeWindow::Ledger => {
             close = !game_window(
@@ -374,6 +386,31 @@ pub fn office_ui(
                         .font(theme::font(FONT_HEADING))
                         .color(Color32::WHITE),
                 );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("存檔").color(GOLD));
+                    let summaries = save_slots.get().to_vec();
+                    let mut saved = None;
+                    for (i, summary) in summaries.iter().enumerate() {
+                        let hover = summary.as_deref().unwrap_or("（空）");
+                        if widgets::game_button(ui, &format!(" {} ", i + 1), GOLD_DEEP, true)
+                            .on_hover_text(hover)
+                            .clicked()
+                        {
+                            saved = Some(i);
+                        }
+                    }
+                    if let Some(i) = saved {
+                        *save_note = Some(match game.save(i) {
+                            Ok(()) => format!("存到第 {} 格了。", i + 1),
+                            Err(e) => format!("存檔失敗：{e}"),
+                        });
+                        save_slots.0 = None;
+                    }
+                    if let Some(note) = save_note.as_deref() {
+                        ui.label(egui::RichText::new(note).color(TEXT_DIM));
+                    }
+                });
                 ui.add_space(6.0);
                 if !rumours.is_empty() {
                     ui.label(egui::RichText::new("◆ 最近聽到的傳聞").color(GOLD));

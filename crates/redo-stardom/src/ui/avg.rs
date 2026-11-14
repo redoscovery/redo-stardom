@@ -5,11 +5,12 @@ use bevy::prelude::*;
 use bevy_egui::{EguiContexts, egui};
 use stardom_core::game::GameCommand;
 use stardom_core::location::LocationService;
-use stardom_core::narrative::ScriptId;
+use stardom_core::narrative::{ScriptId, ScriptTrigger};
 
 use crate::game_bridge::GameWorld;
 use crate::scene::{CurrentScene, Layouts, PortraitState};
 
+use super::ending::EndingCard;
 use super::office::game_window;
 use super::panels;
 use super::theme::{self, *};
@@ -63,11 +64,15 @@ pub fn avg_ui(
     mut plan: ResMut<WeekPlan>,
     time: Res<Time>,
     report: Option<Res<WeekReport>>,
+    mut ending: ResMut<EndingCard>,
 ) {
     let Ok(ctx) = contexts.ctx_mut() else {
         return;
     };
-    let busy = report.is_some() || !game.0.active_crises.is_empty();
+    let busy = report.is_some()
+        || !game.0.active_crises.is_empty()
+        || !game.0.pending_ceremonies.is_empty()
+        || ending.is_shown();
     let location = match *scene {
         CurrentScene::Location(id) => game.0.location_catalog.iter().find(|l| l.id == id).cloned(),
         _ => None,
@@ -118,6 +123,19 @@ pub fn avg_ui(
             game.command(GameCommand::FinishScript { script_id: sid });
             dlg.script = None;
             dlg.portrait = None;
+            // The ending card waits until the epilogues queued after the ending finish.
+            let epilogue_next = game.0.script_queue.first().is_some_and(|next| {
+                game.0
+                    .script_catalog
+                    .iter()
+                    .any(|s| s.id == *next && s.trigger == ScriptTrigger::Epilogue)
+            });
+            match def.trigger {
+                ScriptTrigger::Ending if epilogue_next => ending.hold(&def.name),
+                ScriptTrigger::Ending => ending.show(&def.name),
+                ScriptTrigger::Epilogue if !epilogue_next => ending.release(),
+                _ => {}
+            }
         }
         return;
     }

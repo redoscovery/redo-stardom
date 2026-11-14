@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass, egui};
 
-use crate::game_bridge::GameWorld;
+use crate::game_bridge::{GameWorld, SaveSlots};
 use crate::states::AppState;
 
 use super::theme::{self, *};
@@ -11,7 +11,7 @@ pub struct MainMenuPlugin;
 
 impl Plugin for MainMenuPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.init_resource::<SaveSlots>().add_systems(
             EguiPrimaryContextPass,
             main_menu_ui.run_if(in_state(AppState::MainMenu)),
         );
@@ -22,6 +22,8 @@ fn main_menu_ui(
     mut contexts: EguiContexts,
     mut next_state: ResMut<NextState<AppState>>,
     mut commands: Commands,
+    mut save_slots: ResMut<SaveSlots>,
+    mut picking: Local<bool>,
 ) {
     let Ok(ctx) = contexts.ctx_mut() else {
         return;
@@ -29,8 +31,11 @@ fn main_menu_ui(
     let t = ctx.input(|i| i.time);
     ctx.request_repaint();
 
-    let mut start = ctx.input(|i| i.key_pressed(egui::Key::Enter));
+    let mut start = !*picking && ctx.input(|i| i.key_pressed(egui::Key::Enter));
     let mut quit = false;
+    let mut resume: Option<usize> = None;
+    let slots = save_slots.get();
+    let has_save = slots.iter().any(Option::is_some);
 
     egui::CentralPanel::default()
         .frame(egui::Frame::new().fill(INK))
@@ -84,7 +89,11 @@ fn main_menu_ui(
             // Menu box
             let menu_rect = egui::Rect::from_center_size(
                 egui::pos2(screen.center().x, screen.top() + screen.height() * 0.56),
-                egui::vec2(240.0, 96.0),
+                if *picking {
+                    egui::vec2(360.0, 196.0)
+                } else {
+                    egui::vec2(240.0, 140.0)
+                },
             );
             ui.scope_builder(egui::UiBuilder::new().max_rect(menu_rect), |ui| {
                 theme::boxed(
@@ -94,9 +103,39 @@ fn main_menu_ui(
                         ui.set_width(menu_rect.width() - 28.0);
                         ui.vertical_centered(|ui| {
                             ui.add_space(6.0);
+                            if *picking {
+                                for (i, summary) in slots.iter().enumerate() {
+                                    let label = match summary {
+                                        Some(s) => format!("{}　{s}", i + 1),
+                                        None => format!("{}　（空）", i + 1),
+                                    };
+                                    if widgets::game_button(
+                                        ui,
+                                        &label,
+                                        NAVY_LIGHT,
+                                        summary.is_some(),
+                                    )
+                                    .clicked()
+                                    {
+                                        resume = Some(i);
+                                    }
+                                    ui.add_space(6.0);
+                                }
+                                ui.add_space(4.0);
+                                if widgets::game_button(ui, "  返回  ", ROSE, true).clicked() {
+                                    *picking = false;
+                                }
+                                return;
+                            }
                             if widgets::game_button(ui, "    新的開始    ", ROSE, true).clicked()
                             {
                                 start = true;
+                            }
+                            ui.add_space(10.0);
+                            if widgets::game_button(ui, "    繼續遊戲    ", NAVY_LIGHT, has_save)
+                                .clicked()
+                            {
+                                *picking = true;
                             }
                             ui.add_space(10.0);
                             if widgets::game_button(ui, "    結束遊戲    ", NAVY_LIGHT, true)
@@ -142,6 +181,16 @@ fn main_menu_ui(
         commands.insert_resource(game_world);
         commands.insert_resource(catalogs);
         next_state.set(AppState::InGame);
+    }
+    if let Some(slot) = resume {
+        match GameWorld::load(slot) {
+            Ok((game_world, catalogs)) => {
+                commands.insert_resource(game_world);
+                commands.insert_resource(catalogs);
+                next_state.set(AppState::InGame);
+            }
+            Err(e) => eprintln!("Warning: failed to load save: {e}"),
+        }
     }
     if quit {
         std::process::exit(0);

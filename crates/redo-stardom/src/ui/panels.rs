@@ -3,7 +3,7 @@ use bevy_egui::egui;
 use stardom_core::artist::Artist;
 use stardom_core::company::OfficeTier;
 use stardom_core::game::GameCommand;
-use stardom_core::gig::{GigCategory, GigDef};
+use stardom_core::gig::{GigCategory, GigDef, GigOutcome};
 use stardom_core::office;
 use stardom_core::persona::ImageTag;
 
@@ -24,6 +24,8 @@ enum ActivityMenu {
     None,
     Training,
     Job,
+    PhotoShoot,
+    Trip,
 }
 
 /// Large centred placeholder message with an icon.
@@ -86,11 +88,20 @@ pub(crate) fn artist_panel(
     idx: usize,
     catalogs: &Option<Res<GameCatalogs>>,
     week_plan: &mut WeekPlan,
-) {
+) -> bool {
     let Some(artist) = game.0.artists.get(idx).cloned() else {
         empty_state(ui, &widgets::ICON_PERSON, "選擇無效");
-        return;
+        return false;
     };
+    let mut cancel_gig = false;
+    let shoot_defs = catalogs
+        .as_ref()
+        .map(|c| c.photo_shoots.clone())
+        .unwrap_or_default();
+    let trip_defs = catalogs
+        .as_ref()
+        .map(|c| c.trips.clone())
+        .unwrap_or_default();
 
     let training_defs = catalogs
         .as_ref()
@@ -312,6 +323,18 @@ pub(crate) fn artist_panel(
                         .font(theme::font(FONT_HEADING))
                         .color(SKY),
                 );
+                let pending = game.0.pending_gigs.iter().find(|(i, _)| *i == idx);
+                if let Some((_, gig)) = pending {
+                    let penalty = stardom_core::game::gig_cancel_penalty(gig);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let label =
+                            format!("取消通告（違約金 {}・風評-5）", widgets::money(penalty));
+                        if widgets::game_button(ui, &label, theme::shade(ROSE, 0.6), true).clicked()
+                        {
+                            cancel_gig = true;
+                        }
+                    });
+                }
             });
             return;
         }
@@ -321,6 +344,8 @@ pub(crate) fn artist_panel(
                     PlannedActivity::Training(_) => (&widgets::ICON_DUMBBELL, ROSE),
                     PlannedActivity::Job(_) => (&widgets::ICON_COIN, GOLD),
                     PlannedActivity::Gig(_) => (&widgets::ICON_STAR, GOLD),
+                    PlannedActivity::PhotoShoot(_) => (&widgets::ICON_CAMERA, VIOLET),
+                    PlannedActivity::Trip(_) => (&widgets::ICON_PLANE, MINT),
                     PlannedActivity::Rest => (&widgets::ICON_MOON, SKY),
                 };
                 widgets::icon(ui, icon, 28.0, col);
@@ -341,7 +366,7 @@ pub(crate) fn artist_panel(
 
         let tier = st.recognition_tier();
         ui.horizontal(|ui| {
-            let size = egui::vec2(100.0, 80.0);
+            let size = egui::vec2(84.0, 80.0);
             if widgets::tile(
                 ui,
                 size,
@@ -378,6 +403,31 @@ pub(crate) fn artist_panel(
                     ActivityMenu::Job
                 };
             }
+            for (menu_kind, icon, title, sub, col) in [
+                (
+                    ActivityMenu::PhotoShoot,
+                    &widgets::ICON_CAMERA,
+                    "寫真",
+                    "人氣與形象",
+                    VIOLET,
+                ),
+                (
+                    ActivityMenu::Trip,
+                    &widgets::ICON_PLANE,
+                    "旅遊",
+                    "放鬆與見聞",
+                    MINT,
+                ),
+            ] {
+                if widgets::tile(ui, size, icon, title, sub, col, menu == menu_kind, true).clicked()
+                {
+                    menu = if menu == menu_kind {
+                        ActivityMenu::None
+                    } else {
+                        menu_kind
+                    };
+                }
+            }
             let _ = widgets::tile(
                 ui,
                 size,
@@ -409,6 +459,8 @@ pub(crate) fn artist_panel(
                     ActivityMenu::None => "這週要安排什麼行程呢？",
                     ActivityMenu::Training => "選擇訓練課程：",
                     ActivityMenu::Job => "選擇打工地點：",
+                    ActivityMenu::PhotoShoot => "選擇寫真企劃（穿著的服裝會加深形象）：",
+                    ActivityMenu::Trip => "選擇旅遊行程：",
                 };
                 ui.label(egui::RichText::new(hint).color(TEXT_DIM));
             });
@@ -467,6 +519,50 @@ pub(crate) fn artist_panel(
                     }
                 });
             }
+            ActivityMenu::PhotoShoot => {
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    for shoot in &shoot_defs {
+                        let ok = tier >= shoot.required_recognition_tier;
+                        let text = if ok {
+                            format!(
+                                "{}  人氣+{}  知名度+{}  {}",
+                                shoot.name,
+                                shoot.popularity,
+                                shoot.recognition,
+                                widgets::money(shoot.cost)
+                            )
+                        } else {
+                            format!(
+                                "{}  需要★{}",
+                                shoot.name,
+                                recognition_tier_text(shoot.required_recognition_tier)
+                            )
+                        };
+                        if widgets::game_button(ui, &text, theme::shade(VIOLET, 0.6), ok).clicked()
+                        {
+                            new_plan = Some(PlannedActivity::PhotoShoot(shoot.clone()));
+                        }
+                    }
+                });
+            }
+            ActivityMenu::Trip => {
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    for trip in &trip_defs {
+                        let text = format!(
+                            "{}  壓力-{}  {}",
+                            trip.name,
+                            trip.stress_relief,
+                            widgets::money(trip.cost)
+                        );
+                        if widgets::game_button(ui, &text, theme::shade(MINT, 0.5), true).clicked()
+                        {
+                            new_plan = Some(PlannedActivity::Trip(trip.clone()));
+                        }
+                    }
+                });
+            }
         }
     });
 
@@ -480,6 +576,7 @@ pub(crate) fn artist_panel(
     } else if let Some(activity) = new_plan {
         week_plan.assign(idx, activity);
     }
+    cancel_gig
 }
 
 // ── Gig board ──
@@ -599,12 +696,29 @@ pub(crate) fn gig_panel(
                 for (tag, _) in &gig.ideal_image_tags {
                     widgets::chip(ui, image_tag_text(*tag), tag_color(*tag));
                 }
+                // Expected outcome for the chosen artist (outfit and stress included).
+                if let Some((idx, _)) = artist {
+                    let outcome = GigOutcome::from_ratio(game.0.gig_ratio(idx, gig));
+                    let col = match outcome {
+                        GigOutcome::Great => GOLD,
+                        GigOutcome::Success => TEAL,
+                        GigOutcome::Mediocre => FRAME_LIGHT,
+                        GigOutcome::Failure => ROSE,
+                    };
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        widgets::chip(ui, &format!("預估：{}", outcome.label()), col);
+                    });
+                }
             });
             ui.add_space(2.0);
             ui.horizontal(|ui| {
                 let pay = artist.map(|(_, a)| gig.calculate_pay(a.stats.popularity)).unwrap_or(gig.base_pay);
                 widgets::icon(ui, &widgets::ICON_COIN, 16.0, GOLD_DEEP);
                 ui.label(egui::RichText::new(widgets::money(pay)).font(theme::font(FONT_HEADING)).color(GOLD));
+                if let Some((_, a)) = artist {
+                    let cut = stardom_core::game::company_cut(pay, a.commission_rate);
+                    ui.label(egui::RichText::new(format!("公司抽成 {}", widgets::money(cut))).color(TEXT_DIM));
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let Some((idx, a)) = artist else {
                         widgets::game_button(ui, "未選擇藝人", NAVY_LIGHT, false);

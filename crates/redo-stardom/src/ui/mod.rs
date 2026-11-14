@@ -6,8 +6,10 @@ use crate::states::AppState;
 
 pub mod advance;
 pub mod avg;
+pub mod ceremony;
 pub mod city_map;
 pub mod display;
+pub mod ending;
 pub mod events;
 pub mod main_menu;
 pub mod office;
@@ -23,7 +25,9 @@ impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<week_plan::WeekPlan>()
             .init_resource::<office::OfficeWindow>()
-            .init_resource::<avg::Dialogue>();
+            .init_resource::<avg::Dialogue>()
+            .init_resource::<ending::EndingCard>()
+            .init_resource::<ceremony::CeremonyClock>();
 
         // Main menu (only in MainMenu state)
         app.add_plugins(main_menu::MainMenuPlugin);
@@ -38,6 +42,8 @@ impl Plugin for UiPlugin {
                 office::office_ui,
                 city_map::city_map_ui,
                 avg::avg_ui,
+                ending::ending_ui,
+                ceremony::ceremony_ui,
                 events::events_ui,
                 week_report::week_report_ui,
             )
@@ -53,11 +59,13 @@ fn reset_session(
     mut plan: ResMut<week_plan::WeekPlan>,
     mut window: ResMut<office::OfficeWindow>,
     mut dialogue: ResMut<avg::Dialogue>,
+    mut ending: ResMut<ending::EndingCard>,
 ) {
     *scene = CurrentScene::Office;
     *plan = default();
     *window = default();
     dialogue.reset();
+    *ending = default();
 }
 
 /// Hand the painted portraits to egui once they have loaded, so windows can

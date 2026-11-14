@@ -14,6 +14,8 @@ use crate::scene::CurrentScene;
 use crate::states::AppState;
 use crate::ui::advance::execute_week;
 use crate::ui::avg::{Dialogue, LocationPanel};
+use crate::ui::ceremony::CeremonyClock;
+use crate::ui::ending::EndingCard;
 use crate::ui::office::OfficeWindow;
 use crate::ui::week_plan::{PlannedActivity, WeekPlan};
 use crate::ui::week_report::WeekReport;
@@ -78,6 +80,8 @@ fn tour(
     mut window: ResMut<OfficeWindow>,
     mut dialogue: ResMut<Dialogue>,
     mut plan: ResMut<WeekPlan>,
+    mut ending: ResMut<EndingCard>,
+    mut clock: ResMut<CeremonyClock>,
     catalogs: Option<Res<GameCatalogs>>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -148,6 +152,7 @@ fn tour(
             if let Some(g) = game.as_mut() {
                 g.command(GameCommand::LeaveLocation);
                 let activity = catalogs
+                    .as_ref()
                     .and_then(|c| c.training.first().cloned())
                     .map(PlannedActivity::Training)
                     .unwrap_or(PlannedActivity::Rest);
@@ -168,6 +173,81 @@ fn tour(
             }
         }
         18 => shot(&mut commands, &dir, "10-crisis"),
+        19 => {
+            // An award night our artist wins, already at the reveal.
+            if let Some(g) = game.as_deref_mut() {
+                g.0.active_crises.clear();
+                let name = g.0.artists[0].name.clone();
+                g.0.pending_ceremonies.push(stardom_core::game::Ceremony {
+                    award: "年度最佳音樂獎".to_string(),
+                    nominees: vec![(name.clone(), 4210)],
+                    rival: "天后 江雨晴".to_string(),
+                    rival_score: 4000,
+                    winner: Some(name),
+                });
+            }
+            clock.skip = true;
+        }
+        20 => shot(&mut commands, &dir, "11-ceremony"),
+        21 => {
+            // Jump to the end of the goal period with one award won.
+            if let Some(g) = game.as_deref_mut() {
+                g.command(GameCommand::DismissCeremony);
+                g.0.awards_won
+                    .push((g.0.artists[0].id, stardom_core::types::AwardId(1)));
+                g.0.phase = stardom_core::game::GamePhase::PostEnding;
+                g.0.queue_ending_script();
+            }
+            dialogue.reset();
+        }
+        22 => shot(&mut commands, &dir, "12-ending-script"),
+        23 => {
+            // Finish the ending itself; the artist's epilogue follows.
+            if let Some(g) = game.as_deref_mut()
+                && let Some(&id) = g.0.script_queue.first()
+            {
+                if let Some(s) = g.0.script_catalog.iter().find(|s| s.id == id) {
+                    ending.hold(&s.name);
+                }
+                g.command(GameCommand::FinishScript { script_id: id });
+            }
+            dialogue.reset();
+        }
+        24 => shot(&mut commands, &dir, "13-epilogue"),
+        25 => {
+            if let Some(g) = game.as_deref_mut() {
+                finish_scripts(g);
+            }
+            ending.release();
+        }
+        26 => shot(&mut commands, &dir, "14-ending-card"),
+        27 => {
+            // A bigger office with everyone signed, to check seats and poses.
+            *ending = EndingCard::default();
+            if let Some(g) = game.as_deref_mut() {
+                g.0.company.office_tier = stardom_core::company::OfficeTier::Premium;
+                g.0.company.max_artists = 5;
+                while !g.0.prospects.is_empty() && g.0.artists.len() < 5 {
+                    let before = g.0.artists.len();
+                    g.command(GameCommand::SignArtist {
+                        prospect_index: 0,
+                        commission_adjustment: 0,
+                    });
+                    if g.0.artists.len() == before {
+                        break;
+                    }
+                }
+                finish_scripts(g);
+                plan.assign(1, PlannedActivity::Rest);
+                if let Some(t) = catalogs.as_ref().and_then(|c| c.training.first().cloned()) {
+                    plan.assign(2, PlannedActivity::Training(t));
+                }
+                if let Some(a) = g.0.artists.get_mut(3) {
+                    a.stats.stress = 80;
+                }
+            }
+        }
+        28 => shot(&mut commands, &dir, "15-office-premium"),
         _ => {
             exit.write(AppExit::Success);
         }

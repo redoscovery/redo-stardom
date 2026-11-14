@@ -56,6 +56,17 @@ pub fn name_seed(name: &str) -> u64 {
 
 pub type Icon = [&'static str; 9];
 
+pub const ICON_PLANE: Icon = [
+    "....#....",
+    "...###...",
+    "...###...",
+    ".#######.",
+    "#########",
+    "...###...",
+    "...###...",
+    "..#####..",
+    ".........",
+];
 pub const ICON_NOTE: Icon = [
     "....###..",
     "....#.##.",

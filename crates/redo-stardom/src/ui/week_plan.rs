@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use stardom_core::gig::GigDef;
 use stardom_core::job::JobDef;
+use stardom_core::leisure::{PhotoShootDef, TripDef};
 use stardom_core::training::TrainingDef;
 
 use bevy::prelude::*;
@@ -11,6 +12,8 @@ pub enum PlannedActivity {
     Training(TrainingDef),
     Job(JobDef),
     Gig(GigDef),
+    PhotoShoot(PhotoShootDef),
+    Trip(TripDef),
     Rest,
 }
 
@@ -20,6 +23,8 @@ impl PlannedActivity {
             PlannedActivity::Training(t) => format!("訓練：{}", t.name),
             PlannedActivity::Job(j) => format!("打工：{}", j.name),
             PlannedActivity::Gig(g) => format!("通告：{}", g.name),
+            PlannedActivity::PhotoShoot(s) => format!("寫真：{}", s.name),
+            PlannedActivity::Trip(t) => format!("旅遊：{}", t.name),
             PlannedActivity::Rest => "休息".to_string(),
         }
     }

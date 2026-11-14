@@ -37,6 +37,14 @@ pub(crate) fn execute_week(game: &mut ResMut<GameWorld>, plan: &WeekPlan) -> Wee
                 artist_index: *idx,
                 gig: g.clone(),
             }),
+            PlannedActivity::PhotoShoot(s) => game.command(GameCommand::AssignPhotoShoot {
+                artist_index: *idx,
+                shoot: s.clone(),
+            }),
+            PlannedActivity::Trip(t) => game.command(GameCommand::AssignTrip {
+                artist_index: *idx,
+                trip: t.clone(),
+            }),
             PlannedActivity::Rest => game.command(GameCommand::AssignRest { artist_index: *idx }),
         }
     }
