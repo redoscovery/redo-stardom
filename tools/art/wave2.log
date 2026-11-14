@@ -1,0 +1,9 @@
+ok   portrait-secretary
+ok   office-luxury
+ok   seated-chen-ruike
+FAIL seated-lin-meilin (see raw/seated-lin-meilin.log)
+FAIL secretary-sheet (see raw/secretary-sheet.log)
+FAIL seated-tanaka-yuki (see raw/seated-tanaka-yuki.log)
+FAIL office-standard (see raw/office-standard.log)
+FAIL office-premium (see raw/office-premium.log)
+FAIL seated-lin-menghua (see raw/seated-lin-menghua.log)

@@ -1,0 +1,7 @@
+ref: docs/references/art-trials/2026-11-14-codex/layout-desk-pov-v3.png
+Use the attached image only as a style and layout reference. Draw a 4:3 landscape (1024x768 composition; keep all important content within the middle 4:3 area) game background: first-person view from a talent agency manager's seat in a SMALL, MODEST starter office in an old apartment building (simple painted walls, a metal-and-wood office desk, slightly worn but cozy and bright). Layout, top to bottom:
+- Back wall center: a wide interior glass window (about 55% of the width, upper-middle of the image) looking into a small artist lounge with EXACTLY THREE empty folding-style padded chairs in one row facing the viewer, evenly spaced, with a little floor space in front; a small bookshelf and a potted plant inside the lounge. Nobody in the lounge.
+- Left part of the room: an EMPTY floor area near the left wall (a secretary desk will be added later as a separate sprite), and a small outside window with curtains on the left wall.
+- Right wall: a small glass trophy cabinet with EMPTY shelves, and a plain whiteboard with three empty horizontal rows.
+- Foreground: the bottom 22% of the image is the front edge of the manager's own desk surface seen from the seat, completely EMPTY (no objects on it).
+No people at all. No door. No manager chair.

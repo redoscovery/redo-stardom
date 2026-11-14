@@ -1,0 +1,2 @@
+ref: docs/references/art-trials/2026-11-14-codex/office-v3.png
+Use the attached image only as a style reference. Draw a 4:3 landscape (1024x768 composition) adventure-game background scene, eye-level frontal view, with an open, uncluttered middle area where a half-body character portrait will be overlaid later. No people at all. Scene: a 1990s disco dance hall at night: a glowing tiled dance floor, a big mirror ball, colorful spotlights, a DJ booth with turntables, neon lines on the walls (no letters). The mirror ball is fine; no wall mirrors.

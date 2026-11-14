@@ -1,0 +1,2 @@
+ref: docs/references/art-trials/2026-11-14-codex/office-v3.png
+Use the attached image only as a style reference. Draw a 4:3 landscape (1024x768 composition) adventure-game background scene, eye-level frontal view, with an open, uncluttered middle area where a half-body character portrait will be overlaid later. No people at all. Scene: a cozy cafe interior in the afternoon: wooden tables, a counter with a coffee machine and cakes in a glass case, warm hanging lamps, and in one corner a tiny stage with a stool and a microphone stand.
