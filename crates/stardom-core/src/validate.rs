@@ -23,13 +23,15 @@ use crate::training::TrainingDef;
 use crate::types::ArtistId;
 
 /// Names that may speak in scripts (besides `{name}` for scripts with a subject).
-pub const SPEAKERS: [&str; 12] = [
+pub const SPEAKERS: [&str; 14] = [
     "經紀人",
     "周曉雯",
     "林夢華",
     "田中雪",
     "林美琳",
     "陳瑞克",
+    "蘇芷晴",
+    "高子翔",
     "王製作",
     "張企劃",
     "莉莎總監",
@@ -235,6 +237,24 @@ fn check(root: &Path, data: &Data, errors: &mut Vec<String>) {
             );
         }
     }
+    // Every recruitable artist gets a meeting scene and an epilogue.
+    for p in &data.prospects {
+        let id = p.definition.id;
+        let name = &p.definition.name;
+        let has = |want: fn(&ScriptTrigger) -> bool| {
+            data.scripts
+                .iter()
+                .any(|s| s.subject == Some(id) && want(&s.trigger))
+        };
+        fail(
+            has(|t| matches!(t, ScriptTrigger::Visit(_))),
+            format!("prospect {name}: no meeting script (Visit trigger with subject)"),
+        );
+        fail(
+            has(|t| matches!(t, ScriptTrigger::Epilogue)),
+            format!("prospect {name}: no epilogue"),
+        );
+    }
     let mut artist_ids: HashSet<ArtistId> =
         data.prospects.iter().map(|p| p.definition.id).collect();
     artist_ids.insert(ArtistId(1));
@@ -375,6 +395,24 @@ mod tests {
         check(&root(), &data, &mut errors);
         assert!(
             errors.iter().any(|e| e.contains("missing scene")),
+            "{errors:?}"
+        );
+    }
+
+    #[test]
+    fn prospect_without_story_is_reported() {
+        let mut data = Data::default();
+        let text =
+            std::fs::read_to_string(root().join("data/artists/default_prospects.ron")).unwrap();
+        data.prospects = ron::from_str(&text).unwrap();
+        let mut errors = vec![];
+        check(&root(), &data, &mut errors);
+        assert!(
+            errors.iter().any(|e| e.contains("no meeting script")),
+            "{errors:?}"
+        );
+        assert!(
+            errors.iter().any(|e| e.contains("no epilogue")),
             "{errors:?}"
         );
     }
