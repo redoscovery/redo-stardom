@@ -86,6 +86,19 @@ pub struct ImageTags {
 }
 
 impl ImageTags {
+    /// Add `delta` to one tag and clamp all tags to range.
+    pub fn adjust(&mut self, tag: ImageTag, delta: i32) {
+        match tag {
+            ImageTag::Pure => self.pure += delta,
+            ImageTag::Sexy => self.sexy += delta,
+            ImageTag::Cool => self.cool += delta,
+            ImageTag::Intellectual => self.intellectual += delta,
+            ImageTag::Funny => self.funny += delta,
+            ImageTag::Mysterious => self.mysterious += delta,
+        }
+        self.clamp();
+    }
+
     pub fn clamp(&mut self) {
         clamp_fields!(
             self,

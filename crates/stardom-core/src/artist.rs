@@ -20,6 +20,9 @@ pub struct Artist {
     pub locked_weeks: u32,
     pub equipped_outfit: Option<OutfitId>,
     pub commission_rate: f32,
+    /// `calendar.total_weeks_elapsed` at signing (0 for the starting artist).
+    #[serde(default)]
+    pub signed_week: u32,
 }
 
 impl Artist {
@@ -39,6 +42,7 @@ impl Artist {
             locked_weeks: 0,
             equipped_outfit: None,
             commission_rate: 0.30,
+            signed_week: 0,
         }
     }
 

@@ -34,6 +34,15 @@ pub fn downgrade_refund(current: OfficeTier, upgrades: &[OfficeUpgradeDef]) -> M
         .unwrap_or(Money(0))
 }
 
+/// Extra artist slots granted by the given office tier (Starter = 0).
+pub fn max_artists_bonus(current: OfficeTier, upgrades: &[OfficeUpgradeDef]) -> u32 {
+    upgrades
+        .iter()
+        .find(|u| u.tier == current)
+        .map(|u| u.max_artists_bonus)
+        .unwrap_or(0)
+}
+
 pub fn get_weekly_upkeep(current: OfficeTier, upgrades: &[OfficeUpgradeDef]) -> Money {
     upgrades
         .iter()

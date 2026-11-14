@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 use stardom_core::game::GameState;
 use stardom_core::job::JobDef;
+use stardom_core::narrative::ScriptDef;
 use stardom_core::training::TrainingDef;
 
 /// Catalogs that live outside GameState (training & job defs are passed inline via GameCommand).
@@ -23,6 +24,23 @@ fn try_load<T: serde::de::DeserializeOwned>(path: &str) -> Vec<T> {
     }
 }
 
+/// Load every `*.ron` in `dir` (each a `Vec<ScriptDef>`), in file-name order.
+fn load_scripts(dir: &str) -> Vec<ScriptDef> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        eprintln!("Warning: could not read {}", dir);
+        return vec![];
+    };
+    let mut paths: Vec<_> = entries
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "ron"))
+        .collect();
+    paths.sort();
+    paths
+        .iter()
+        .flat_map(|p| try_load::<ScriptDef>(&p.to_string_lossy()))
+        .collect()
+}
+
 /// Load catalog data from RON files into GameState fields.
 pub fn load_game_data(game: &mut GameState) {
     game.gig_catalog = try_load("data/gigs/default_gigs.ron");
@@ -31,6 +49,8 @@ pub fn load_game_data(game: &mut GameState) {
     game.prospects = try_load("data/artists/default_prospects.ron");
     game.crisis_catalog = try_load("data/crises/default_crises.ron");
     game.award_defs = try_load("data/awards/default_awards.ron");
+    game.location_catalog = try_load("data/locations/default_locations.ron");
+    game.script_catalog = load_scripts("data/scripts");
 }
 
 /// Load training and job catalogs that are stored as a separate Bevy resource.

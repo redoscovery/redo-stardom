@@ -1,19 +1,19 @@
 use crate::artist::Artist;
 use crate::award::AwardDef;
-use crate::calendar::{Calendar, WEEKS_PER_YEAR};
+use crate::calendar::{self, Calendar, WEEKS_PER_YEAR};
 use crate::company::CompanyState;
 use crate::config::Settings;
 use crate::crisis::{self, CrisisDef};
 use crate::gig::{GigCategory, GigDef};
-use crate::gig_pool;
 use crate::job::JobDef;
-use crate::narrative::ScriptDef;
+use crate::location::{LocationDef, LocationId};
+use crate::narrative::{ScriptCondition, ScriptDef, ScriptEffect, ScriptId, ScriptTrigger};
 use crate::office::{self, OfficeUpgradeDef};
 use crate::outfit::OutfitDef;
 use crate::recruitment::{self, ArtistProspect};
 use crate::scheduling;
 use crate::training::TrainingDef;
-use crate::types::{Activity, ArtistId, AwardId, Money, OutfitId};
+use crate::types::{Activity, ArtistId, AwardId, GigId, Money, OutfitId};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,7 +58,28 @@ pub enum GameCommand {
         prospect_index: usize,
         commission_adjustment: i32,
     },
+    /// Go to a city-map location; uses up one day. Ignored when no days are left.
+    VisitLocation {
+        location: LocationId,
+    },
+    /// Return to the office (costs no day).
+    LeaveLocation,
+    /// Apply the effects of a dialogue choice.
+    ChooseDialogue {
+        script_id: ScriptId,
+        node_id: u32,
+        choice: usize,
+    },
+    /// Remove the script from the queue and mark it seen.
+    FinishScript {
+        script_id: ScriptId,
+    },
 }
+
+/// Maximum WeekStart scripts queued per week.
+const MAX_WEEK_START_SCRIPTS: usize = 2;
+/// Maximum gigs per category on the gig board.
+const GIGS_PER_CATEGORY: usize = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameState {
@@ -93,6 +114,22 @@ pub struct GameState {
     pub award_defs: Vec<AwardDef>,
     #[serde(default)]
     pub log: Vec<String>,
+    #[serde(default)]
+    pub location_catalog: Vec<LocationDef>,
+    /// Location the manager is currently in, if any.
+    #[serde(default)]
+    pub current_visit: Option<LocationId>,
+    /// Weekday (1..=7) on which `current_visit` started.
+    #[serde(default)]
+    pub visit_day: u32,
+    /// Gigs currently on offer (refreshed on odd weeks).
+    #[serde(default)]
+    pub gig_board: Vec<GigId>,
+    /// Scripts waiting to be played, in order.
+    #[serde(default)]
+    pub script_queue: Vec<ScriptId>,
+    #[serde(default)]
+    pub seen_scripts: Vec<ScriptId>,
 }
 
 impl GameState {
@@ -116,6 +153,12 @@ impl GameState {
             crisis_catalog: Vec::new(),
             award_defs: Vec::new(),
             log: Vec::new(),
+            location_catalog: Vec::new(),
+            current_visit: None,
+            visit_day: 0,
+            gig_board: Vec::new(),
+            script_queue: Vec::new(),
+            seen_scripts: Vec::new(),
         }
     }
 
@@ -156,6 +199,7 @@ impl GameState {
                     && artist.current_activity == Activity::Idle
                 {
                     scheduling::start_gig(artist, &gig);
+                    self.gig_board.retain(|id| *id != gig.id);
                     self.pending_gigs.push((artist_index, gig));
                 }
             }
@@ -176,6 +220,7 @@ impl GameState {
                     let tier = upgrade.tier;
                     self.company.spend(cost);
                     self.company.office_tier = tier;
+                    self.sync_max_artists();
                 }
             }
             GameCommand::DowngradeOffice => {
@@ -192,6 +237,7 @@ impl GameState {
                         .map(|u| u.tier)
                         .unwrap_or(crate::company::OfficeTier::Starter);
                     self.company.office_tier = prev_tier;
+                    self.sync_max_artists();
                 }
             }
             GameCommand::RespondToCrisis {
@@ -257,9 +303,223 @@ impl GameState {
                     );
                     let mut artist = prospect.definition.into_artist();
                     artist.commission_rate = negotiated;
+                    artist.signed_week = self.calendar.total_weeks_elapsed;
                     self.artists.push(artist);
                 }
             }
+            GameCommand::VisitLocation { location } => self.visit_location(location),
+            GameCommand::LeaveLocation => {
+                self.current_visit = None;
+                // Unplayed visit scripts belong to that visit only.
+                let catalog = &self.script_catalog;
+                self.script_queue.retain(|id| {
+                    !catalog
+                        .iter()
+                        .any(|s| s.id == *id && matches!(s.trigger, ScriptTrigger::Visit(_)))
+                });
+            }
+            GameCommand::ChooseDialogue {
+                script_id,
+                node_id,
+                choice,
+            } => self.choose_dialogue(script_id, node_id, choice),
+            GameCommand::FinishScript { script_id } => {
+                if let Some(pos) = self.script_queue.iter().position(|id| *id == script_id) {
+                    self.script_queue.remove(pos);
+                }
+                if !self.seen_scripts.contains(&script_id) {
+                    self.seen_scripts.push(script_id);
+                }
+            }
+        }
+    }
+
+    fn sync_max_artists(&mut self) {
+        self.company.max_artists = self.settings.max_artists
+            + office::max_artists_bonus(self.company.office_tier, &self.office_upgrades);
+    }
+
+    fn visit_location(&mut self, location: LocationId) {
+        if self.calendar.day > 7 {
+            return;
+        }
+        let Some(name) = self
+            .location_catalog
+            .iter()
+            .find(|l| l.id == location)
+            .map(|l| l.name.clone())
+        else {
+            return;
+        };
+        let day = self.calendar.day;
+        self.current_visit = Some(location);
+        self.visit_day = day;
+        self.log(format!("{} 前往 {}", calendar::weekday_name(day), name));
+
+        let best = self
+            .script_catalog
+            .iter()
+            .filter(|s| s.trigger == ScriptTrigger::Visit(location))
+            .filter(|s| self.script_eligible(s))
+            .max_by_key(|s| s.priority)
+            .map(|s| s.id);
+        if let Some(id) = best {
+            self.script_queue.push(id);
+        }
+        self.calendar.advance_day();
+    }
+
+    fn choose_dialogue(&mut self, script_id: ScriptId, node_id: u32, choice: usize) {
+        let Some(script) = self.script_catalog.iter().find(|s| s.id == script_id) else {
+            return;
+        };
+        let Some(effects) = script
+            .get_node(node_id)
+            .and_then(|n| n.choices.get(choice))
+            .map(|c| c.effects.clone())
+        else {
+            return;
+        };
+        let subject = script.subject;
+        for effect in effects {
+            self.apply_script_effect(subject, &effect);
+        }
+    }
+
+    /// Apply one script effect. Artist effects go to `subject`; an unsigned
+    /// prospect subject only receives image changes.
+    fn apply_script_effect(&mut self, subject: Option<ArtistId>, effect: &ScriptEffect) {
+        if let ScriptEffect::AddMoney(amount) = effect {
+            if *amount >= 0 {
+                self.company.earn(Money(*amount));
+            } else {
+                self.company.spend(Money(-*amount));
+            }
+            return;
+        }
+        let Some(id) = subject else { return };
+        if let Some(artist) = self.artists.iter_mut().find(|a| a.id == id) {
+            match effect {
+                ScriptEffect::ChangeReputation(d) => artist.stats.reputation += d,
+                ScriptEffect::ChangePopularity(d) => artist.stats.popularity += d,
+                ScriptEffect::ChangeStress(d) => artist.stats.stress += d,
+                ScriptEffect::ChangeRecognition(d) => artist.stats.add_recognition(*d),
+                ScriptEffect::ChangeImage(tag, d) => artist.image.adjust(*tag, *d),
+                ScriptEffect::AddMoney(_) => {}
+            }
+            artist.stats.clamp();
+        } else if let ScriptEffect::ChangeImage(tag, d) = effect
+            && let Some(p) = self.prospects.iter_mut().find(|p| p.definition.id == id)
+        {
+            p.definition.image.adjust(*tag, *d);
+        }
+    }
+
+    /// Whether a script may be queued now: not already queued, not seen
+    /// (unless repeatable), and all conditions hold.
+    fn script_eligible(&self, script: &ScriptDef) -> bool {
+        (script.repeatable || !self.seen_scripts.contains(&script.id))
+            && !self.script_queue.contains(&script.id)
+            && script.conditions.iter().all(|c| self.condition_holds(c))
+    }
+
+    /// Evaluate a single script condition against the current state.
+    pub fn condition_holds(&self, condition: &ScriptCondition) -> bool {
+        let artist = |id: &ArtistId| self.artists.iter().find(|a| a.id == *id);
+        match condition {
+            ScriptCondition::MinWeek(w) => self.calendar.total_weeks_elapsed + 1 >= *w,
+            ScriptCondition::ArtistSigned(id) => artist(id).is_some(),
+            ScriptCondition::ArtistNotSigned(id) => artist(id).is_none(),
+            ScriptCondition::ProspectPresent(id) => self
+                .present_prospects()
+                .iter()
+                .any(|&i| self.prospects[i].definition.id == *id),
+            ScriptCondition::PopularityAtLeast(id, n) => {
+                artist(id).is_some_and(|a| a.stats.popularity >= *n)
+            }
+            ScriptCondition::StressAtLeast(id, n) => {
+                artist(id).is_some_and(|a| a.stats.stress >= *n)
+            }
+            ScriptCondition::WeeksSinceSigned(id, n) => artist(id).is_some_and(|a| {
+                self.calendar
+                    .total_weeks_elapsed
+                    .saturating_sub(a.signed_week)
+                    >= *n
+            }),
+            ScriptCondition::Seen(sid) => self.seen_scripts.contains(sid),
+            ScriptCondition::Chance(pct) => {
+                use rand::Rng;
+                rand::rng().random_range(0..100) < *pct
+            }
+        }
+    }
+
+    /// Indices into `prospects` of those at the current visit location on the visit day.
+    pub fn present_prospects(&self) -> Vec<usize> {
+        let Some(slug) = self
+            .current_visit
+            .and_then(|id| self.location_catalog.iter().find(|l| l.id == id))
+            .map(|l| l.slug.as_str())
+        else {
+            return vec![];
+        };
+        let week = self.calendar.total_weeks_elapsed;
+        self.prospects
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                p.location == slug && p.available_day == self.visit_day && !p.is_locked(week)
+            })
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// Gigs on the board whose category is offered at `location`.
+    pub fn gigs_at(&self, location: LocationId) -> Vec<&GigDef> {
+        let Some(loc) = self.location_catalog.iter().find(|l| l.id == location) else {
+            return vec![];
+        };
+        let cats = loc.gig_categories();
+        self.gig_board
+            .iter()
+            .filter_map(|id| self.gig_catalog.iter().find(|g| g.id == *id))
+            .filter(|g| cats.contains(&g.category))
+            .collect()
+    }
+
+    /// Queue eligible WeekStart scripts, highest priority first (at most 2).
+    /// Call at new game; `AdvanceWeek` calls it automatically.
+    pub fn queue_week_start_scripts(&mut self) {
+        let mut candidates: Vec<&ScriptDef> = self
+            .script_catalog
+            .iter()
+            .filter(|s| s.trigger == ScriptTrigger::WeekStart)
+            .filter(|s| self.script_eligible(s))
+            .collect();
+        candidates.sort_by_key(|s| std::cmp::Reverse(s.priority));
+        let ids: Vec<ScriptId> = candidates
+            .iter()
+            .take(MAX_WEEK_START_SCRIPTS)
+            .map(|s| s.id)
+            .collect();
+        self.script_queue.extend(ids);
+    }
+
+    /// Redraw the gig board: up to 2 random gigs per category from `gig_catalog`.
+    /// Call at new game; `AdvanceWeek` calls it on odd weeks.
+    pub fn refresh_gig_board(&mut self) {
+        use rand::seq::IndexedRandom;
+        let mut rng = rand::rng();
+        self.gig_board.clear();
+        for cat in GigCategory::ALL {
+            let ids: Vec<GigId> = self
+                .gig_catalog
+                .iter()
+                .filter(|g| g.category == cat)
+                .map(|g| g.id)
+                .collect();
+            self.gig_board
+                .extend(ids.choose_multiple(&mut rng, GIGS_PER_CATEGORY).copied());
         }
     }
 
@@ -332,16 +592,15 @@ impl GameState {
             self.company.spend(upkeep);
         }
 
-        // Gig pool auto-rotation (every odd week = new rotation)
+        // Manager's week starts over
+        self.current_visit = None;
+
+        // Gig board refresh (every odd week)
         if self.calendar.week % 2 == 1 && !self.gig_catalog.is_empty() {
-            let _pool = gig_pool::generate_pool(&self.gig_catalog, self.calendar.is_rotation_a());
+            self.refresh_gig_board();
             self.log(format!(
-                "通告輪換：新的通告列表已更新（{}類）",
-                if self.calendar.is_rotation_a() {
-                    "音樂/影視"
-                } else {
-                    "模特/綜藝/代言/創作"
-                }
+                "通告看板更新：本期共 {} 則通告",
+                self.gig_board.len()
             ));
         }
 
@@ -430,6 +689,10 @@ impl GameState {
         } else if self.phase == GamePhase::MainGame && self.calendar.is_goal_period_over() {
             self.log("目標期間結束，進入後期階段。".to_string());
             self.phase = GamePhase::PostEnding;
+        }
+
+        if self.phase != GamePhase::GameOver {
+            self.queue_week_start_scripts();
         }
     }
 }
@@ -1021,5 +1284,355 @@ mod tests {
         }
         assert_eq!(game.calendar.week, 6);
         assert_eq!(game.phase, GamePhase::MainGame);
+    }
+
+    // --- Locations, gig board, scripts ---
+
+    use crate::location::{LocationDef, LocationService};
+    use crate::narrative::{DialogueChoice, DialogueNode};
+
+    fn cafe() -> LocationDef {
+        LocationDef {
+            id: LocationId(5),
+            slug: "cafe".to_string(),
+            name: "咖啡廳".to_string(),
+            services: vec![LocationService::Scout],
+            host: None,
+            greeting: "...".to_string(),
+        }
+    }
+
+    fn tv_station() -> LocationDef {
+        LocationDef {
+            id: LocationId(1),
+            slug: "tv-station".to_string(),
+            name: "電視台".to_string(),
+            services: vec![LocationService::Gigs(vec![
+                GigCategory::FilmTv,
+                GigCategory::Variety,
+            ])],
+            host: Some("王製作".to_string()),
+            greeting: "...".to_string(),
+        }
+    }
+
+    fn script(id: u32, trigger: ScriptTrigger, conditions: Vec<ScriptCondition>) -> ScriptDef {
+        ScriptDef {
+            id: ScriptId(id),
+            name: format!("s{id}"),
+            trigger,
+            nodes: vec![DialogueNode {
+                id: 0,
+                speaker: "經紀人".to_string(),
+                text: "...".to_string(),
+                choices: vec![DialogueChoice {
+                    label: "ok".to_string(),
+                    next_node: None,
+                    effects: vec![
+                        ScriptEffect::ChangeStress(10),
+                        ScriptEffect::ChangeImage(ImageTag::Cool, 5),
+                        ScriptEffect::AddMoney(-1_000),
+                    ],
+                }],
+                next: None,
+                condition: None,
+            }],
+            conditions,
+            subject: Some(ArtistId(1)),
+            repeatable: false,
+            priority: 0,
+        }
+    }
+
+    fn game_with_cafe_prospect() -> GameState {
+        let mut game = default_game();
+        game.location_catalog = vec![tv_station(), cafe()];
+        let mut p = make_prospect();
+        p.location = "cafe".to_string();
+        p.available_day = 1;
+        game.prospects.push(p);
+        game
+    }
+
+    #[test]
+    fn visit_consumes_day_and_is_rejected_when_out_of_days() {
+        let mut game = game_with_cafe_prospect();
+        game.process_command(GameCommand::VisitLocation {
+            location: LocationId(5),
+        });
+        assert_eq!(game.current_visit, Some(LocationId(5)));
+        assert_eq!(game.calendar.day, 2);
+        assert!(game.log.iter().any(|l| l == "星期一 前往 咖啡廳"));
+
+        game.process_command(GameCommand::LeaveLocation);
+        assert_eq!(game.current_visit, None);
+        assert_eq!(game.calendar.day, 2, "leaving costs no day");
+
+        game.calendar.day = 8;
+        game.process_command(GameCommand::VisitLocation {
+            location: LocationId(1),
+        });
+        assert_eq!(game.current_visit, None);
+        assert_eq!(game.calendar.day, 8);
+    }
+
+    #[test]
+    fn visit_unknown_location_is_ignored() {
+        let mut game = game_with_cafe_prospect();
+        game.process_command(GameCommand::VisitLocation {
+            location: LocationId(99),
+        });
+        assert_eq!(game.current_visit, None);
+        assert_eq!(game.calendar.day, 1);
+    }
+
+    #[test]
+    fn present_prospects_uses_visit_day() {
+        let mut game = game_with_cafe_prospect();
+        assert!(game.present_prospects().is_empty(), "not visiting anywhere");
+        game.process_command(GameCommand::VisitLocation {
+            location: LocationId(5),
+        });
+        // Day already advanced to 2, but the prospect (day 1) is still present.
+        assert_eq!(game.present_prospects(), vec![0]);
+
+        game.process_command(GameCommand::VisitLocation {
+            location: LocationId(5),
+        });
+        assert!(game.present_prospects().is_empty(), "day 2 visit");
+
+        game.process_command(GameCommand::VisitLocation {
+            location: LocationId(1),
+        });
+        assert!(game.present_prospects().is_empty(), "wrong location");
+    }
+
+    #[test]
+    fn advance_week_resets_day_and_visit() {
+        let mut game = game_with_cafe_prospect();
+        game.process_command(GameCommand::VisitLocation {
+            location: LocationId(5),
+        });
+        game.process_command(GameCommand::AdvanceWeek);
+        assert_eq!(game.calendar.day, 1);
+        assert_eq!(game.current_visit, None);
+    }
+
+    fn gig_of(id: u32, category: GigCategory) -> GigDef {
+        GigDef {
+            id: GigId(id),
+            category,
+            ..sample_gig()
+        }
+    }
+
+    #[test]
+    fn gig_board_refresh_caps_per_category_and_gigs_at_filters() {
+        let mut game = default_game();
+        game.location_catalog = vec![tv_station()];
+        game.gig_catalog = vec![
+            gig_of(1, GigCategory::FilmTv),
+            gig_of(2, GigCategory::FilmTv),
+            gig_of(3, GigCategory::FilmTv),
+            gig_of(4, GigCategory::Variety),
+            gig_of(5, GigCategory::Music),
+        ];
+        game.refresh_gig_board();
+        assert_eq!(game.gig_board.len(), 4); // 2 FilmTv + 1 Variety + 1 Music
+        let at_tv = game.gigs_at(LocationId(1));
+        assert_eq!(at_tv.len(), 3);
+        assert!(at_tv.iter().all(|g| g.category != GigCategory::Music));
+        assert!(game.gigs_at(LocationId(99)).is_empty());
+    }
+
+    #[test]
+    fn assign_gig_removes_it_from_board() {
+        let mut game = default_game();
+        game.artists.push(make_artist_with_popularity(0));
+        game.gig_catalog = vec![sample_gig()];
+        game.refresh_gig_board();
+        assert_eq!(game.gig_board, vec![GigId(1)]);
+        game.process_command(GameCommand::AssignGig {
+            artist_index: 0,
+            gig: sample_gig(),
+        });
+        assert!(game.gig_board.is_empty());
+    }
+
+    #[test]
+    fn gig_board_refreshes_on_odd_weeks() {
+        let mut game = default_game();
+        game.gig_catalog = vec![sample_gig()];
+        game.process_command(GameCommand::AdvanceWeek); // week 2
+        assert!(game.gig_board.is_empty());
+        game.process_command(GameCommand::AdvanceWeek); // week 3
+        assert_eq!(game.gig_board, vec![GigId(1)]);
+    }
+
+    #[test]
+    fn script_conditions_evaluate() {
+        let mut game = game_with_cafe_prospect();
+        let mut artist = make_artist_with_popularity(30);
+        artist.stats.stress = 60;
+        artist.signed_week = 2;
+        game.artists.push(artist);
+        game.calendar.total_weeks_elapsed = 5;
+        let a = ArtistId(1);
+
+        assert!(game.condition_holds(&ScriptCondition::MinWeek(6)));
+        assert!(!game.condition_holds(&ScriptCondition::MinWeek(7)));
+        assert!(game.condition_holds(&ScriptCondition::ArtistSigned(a)));
+        assert!(!game.condition_holds(&ScriptCondition::ArtistNotSigned(a)));
+        assert!(game.condition_holds(&ScriptCondition::ArtistNotSigned(ArtistId(99))));
+        assert!(game.condition_holds(&ScriptCondition::PopularityAtLeast(a, 30)));
+        assert!(!game.condition_holds(&ScriptCondition::PopularityAtLeast(a, 31)));
+        assert!(game.condition_holds(&ScriptCondition::StressAtLeast(a, 60)));
+        assert!(!game.condition_holds(&ScriptCondition::StressAtLeast(ArtistId(99), 0)));
+        assert!(game.condition_holds(&ScriptCondition::WeeksSinceSigned(a, 3)));
+        assert!(!game.condition_holds(&ScriptCondition::WeeksSinceSigned(a, 4)));
+        assert!(!game.condition_holds(&ScriptCondition::Seen(ScriptId(1))));
+        game.seen_scripts.push(ScriptId(1));
+        assert!(game.condition_holds(&ScriptCondition::Seen(ScriptId(1))));
+        assert!(game.condition_holds(&ScriptCondition::Chance(100)));
+        assert!(!game.condition_holds(&ScriptCondition::Chance(0)));
+
+        let present = ScriptCondition::ProspectPresent(ArtistId(99));
+        assert!(!game.condition_holds(&present));
+        game.current_visit = Some(LocationId(5));
+        game.visit_day = 1;
+        assert!(game.condition_holds(&present));
+    }
+
+    #[test]
+    fn visit_queues_highest_priority_matching_script() {
+        let mut game = game_with_cafe_prospect();
+        let mut low = script(
+            401,
+            ScriptTrigger::Visit(LocationId(5)),
+            vec![ScriptCondition::ProspectPresent(ArtistId(99))],
+        );
+        low.priority = 1;
+        let mut high = script(402, ScriptTrigger::Visit(LocationId(5)), vec![]);
+        high.priority = 5;
+        let other = script(403, ScriptTrigger::Visit(LocationId(1)), vec![]);
+        game.script_catalog = vec![low, high, other];
+        game.process_command(GameCommand::VisitLocation {
+            location: LocationId(5),
+        });
+        assert_eq!(game.script_queue, vec![ScriptId(402)]);
+
+        // Leaving drops the unplayed visit script.
+        game.process_command(GameCommand::LeaveLocation);
+        assert!(game.script_queue.is_empty());
+    }
+
+    #[test]
+    fn choose_dialogue_applies_effects_to_subject() {
+        let mut game = default_game();
+        let mut other = make_artist_with_popularity(0);
+        other.id = ArtistId(2);
+        game.artists.push(other);
+        game.artists.push(make_artist_with_popularity(0));
+        game.script_catalog = vec![script(1, ScriptTrigger::WeekStart, vec![])];
+
+        game.process_command(GameCommand::ChooseDialogue {
+            script_id: ScriptId(1),
+            node_id: 0,
+            choice: 0,
+        });
+        assert_eq!(game.artists[1].stats.stress, 10);
+        assert_eq!(game.artists[1].image.cool, 5);
+        assert_eq!(game.artists[0].stats.stress, 0, "non-subject untouched");
+        assert_eq!(game.company.balance, Money(1_000_000 - 1_000));
+
+        // Invalid choice index does nothing.
+        game.process_command(GameCommand::ChooseDialogue {
+            script_id: ScriptId(1),
+            node_id: 0,
+            choice: 3,
+        });
+        assert_eq!(game.artists[1].stats.stress, 10);
+    }
+
+    #[test]
+    fn choose_dialogue_changes_unsigned_prospect_image() {
+        let mut game = default_game();
+        game.prospects.push(make_prospect());
+        let mut s = script(1, ScriptTrigger::WeekStart, vec![]);
+        s.subject = Some(ArtistId(99));
+        game.script_catalog = vec![s];
+        game.process_command(GameCommand::ChooseDialogue {
+            script_id: ScriptId(1),
+            node_id: 0,
+            choice: 0,
+        });
+        assert_eq!(game.prospects[0].definition.image.cool, 5);
+    }
+
+    #[test]
+    fn finish_script_marks_seen_and_non_repeatable_does_not_requeue() {
+        let mut game = default_game();
+        game.artists.push(make_artist_with_popularity(0));
+        let once = script(1, ScriptTrigger::WeekStart, vec![]);
+        let mut again = script(2, ScriptTrigger::WeekStart, vec![]);
+        again.repeatable = true;
+        game.script_catalog = vec![once, again];
+
+        game.queue_week_start_scripts();
+        assert_eq!(game.script_queue.len(), 2);
+        // Already queued scripts are not queued twice.
+        game.queue_week_start_scripts();
+        assert_eq!(game.script_queue.len(), 2);
+
+        game.process_command(GameCommand::FinishScript {
+            script_id: ScriptId(1),
+        });
+        game.process_command(GameCommand::FinishScript {
+            script_id: ScriptId(2),
+        });
+        game.process_command(GameCommand::FinishScript {
+            script_id: ScriptId(2),
+        });
+        assert!(game.script_queue.is_empty());
+        assert_eq!(game.seen_scripts, vec![ScriptId(1), ScriptId(2)]);
+
+        game.process_command(GameCommand::AdvanceWeek);
+        assert_eq!(game.script_queue, vec![ScriptId(2)]);
+    }
+
+    #[test]
+    fn week_start_scripts_capped_and_sorted_by_priority() {
+        let mut game = default_game();
+        let mut scripts: Vec<ScriptDef> = (1..=3)
+            .map(|i| script(i, ScriptTrigger::WeekStart, vec![]))
+            .collect();
+        scripts[0].priority = 1;
+        scripts[1].priority = 9;
+        scripts[2].priority = 5;
+        game.script_catalog = scripts;
+        game.queue_week_start_scripts();
+        assert_eq!(game.script_queue, vec![ScriptId(2), ScriptId(3)]);
+    }
+
+    #[test]
+    fn sign_artist_records_signed_week() {
+        let mut game = default_game();
+        game.calendar.total_weeks_elapsed = 7;
+        game.prospects.push(make_prospect());
+        game.process_command(GameCommand::SignArtist {
+            prospect_index: 0,
+            commission_adjustment: 0,
+        });
+        assert_eq!(game.artists[0].signed_week, 7);
+    }
+
+    #[test]
+    fn office_upgrade_raises_artist_cap() {
+        let mut game = game_with_office_data();
+        assert_eq!(game.company.max_artists, 3);
+        game.process_command(GameCommand::UpgradeOffice);
+        assert_eq!(game.company.max_artists, 4);
+        game.process_command(GameCommand::DowngradeOffice);
+        assert_eq!(game.company.max_artists, 3);
     }
 }

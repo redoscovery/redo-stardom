@@ -1,13 +1,36 @@
+use crate::persona::ImageTag;
+use crate::types::{ArtistId, LocationId};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ScriptId(pub u32);
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ScriptTrigger {
     MonthReached(u32),
     WeekReached(u32),
     Manual,
+    /// Plays on entering the location (highest-priority eligible script only).
+    Visit(LocationId),
+    /// Plays in the office at the start of a week (at most 2 per week).
+    WeekStart,
+}
+
+/// Extra requirements for a script to be queued; all must hold.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ScriptCondition {
+    /// Absolute game week (1 = first week of the game) is at least this.
+    MinWeek(u32),
+    ArtistSigned(ArtistId),
+    ArtistNotSigned(ArtistId),
+    /// The prospect is at the current visit location today.
+    ProspectPresent(ArtistId),
+    PopularityAtLeast(ArtistId, i32),
+    StressAtLeast(ArtistId, i32),
+    WeeksSinceSigned(ArtistId, u32),
+    Seen(ScriptId),
+    /// Percent chance (0..=100), rolled when the script is considered.
+    Chance(u32),
 }
 
 impl ScriptTrigger {
@@ -26,6 +49,7 @@ pub enum ScriptEffect {
     ChangeStress(i32),
     ChangeRecognition(i64),
     AddMoney(i64),
+    ChangeImage(ImageTag, i32),
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -51,6 +75,16 @@ pub struct ScriptDef {
     pub name: String,
     pub trigger: ScriptTrigger,
     pub nodes: Vec<DialogueNode>,
+    #[serde(default)]
+    pub conditions: Vec<ScriptCondition>,
+    /// Artist the effects apply to (`AddMoney` always goes to the company).
+    #[serde(default)]
+    pub subject: Option<ArtistId>,
+    #[serde(default)]
+    pub repeatable: bool,
+    /// Higher plays first.
+    #[serde(default)]
+    pub priority: i32,
 }
 
 impl ScriptDef {
@@ -156,6 +190,10 @@ mod tests {
                     condition: None,
                 },
             ],
+            conditions: vec![],
+            subject: None,
+            repeatable: false,
+            priority: 0,
         }
     }
 

@@ -11,7 +11,7 @@ macro_rules! id_newtype {
 }
 
 id_newtype!(
-    ArtistId, GigId, OutfitId, CrisisId, TrainingId, JobId, AwardId
+    ArtistId, GigId, OutfitId, CrisisId, TrainingId, JobId, AwardId, LocationId
 );
 
 /// Game currency. Stored as i64 to allow negative balances (debt).

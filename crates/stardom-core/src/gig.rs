@@ -16,6 +16,17 @@ pub enum GigCategory {
     Creative,
 }
 
+impl GigCategory {
+    pub const ALL: [GigCategory; 6] = [
+        GigCategory::Music,
+        GigCategory::FilmTv,
+        GigCategory::Modeling,
+        GigCategory::Variety,
+        GigCategory::Endorsement,
+        GigCategory::Creative,
+    ];
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GigDef {
     pub id: GigId,
