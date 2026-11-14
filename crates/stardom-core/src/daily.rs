@@ -43,6 +43,7 @@ pub enum Delta {
     Recognition(i64),
     Popularity(i32),
     Reputation(i32),
+    Confidence(i32),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -61,6 +61,7 @@ sprites/events/event-typhoon.png
 # (one per game, named in ui/minigame.rs `background`); props drawn in front of the artist
 sprites/minigames/mg-stage.png
 sprites/minigames/prop-podium.png
+sprites/minigames/crowd.png        # extras: 2 rows × 4 (fans; paparazzo ×2, reporters), order in `Extra`
 
 # Action sheets — standing chibi, 3 rows × 4 columns (frame order: ui/minigame.rs `Frame`)
 sprites/characters/lin-menghua-action.png

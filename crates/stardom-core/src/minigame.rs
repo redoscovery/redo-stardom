@@ -2,19 +2,22 @@
 //! gig wraps up. Each game is a pure state machine driven by `update(dt)` and
 //! `press(key)`, so the presentation only draws it and feeds keys in.
 //!
-//! A finished game gives a score in 0..=1; [`performance_factor`] turns it
-//! into a multiplier on the gig's success ratio (no score = auto-resolve, ×1).
+//! A finished game gives a score in 0..=1; [`Aftermath`] turns it into what
+//! the gig and the artist get out of it (no score = auto-resolve, no change).
 //! The artist's skill (`ease`, 0..=1) widens timing windows and slows things
 //! down, so a strong artist is easier to play well.
 
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 
+use serde::{Deserialize, Serialize};
+
 use crate::attribute::ProfessionalSkills;
 use crate::gig::GigCategory;
 use crate::training::SkillTarget;
+use crate::types::ArtistId;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MiniGameKind {
     /// 打歌: arrow notes fall to a hit line.
     Rhythm,
@@ -117,10 +120,86 @@ pub fn ease(skill_weights: &[(SkillTarget, f64)], skills: &ProfessionalSkills) -
     (main as f64 / 6000.0).clamp(0.0, 1.0)
 }
 
-/// Multiplier on the gig's success ratio: 0.7 for a flop, 1.3 for a perfect
-/// run, 1.0 when the gig was left to auto-resolve.
-pub fn performance_factor(score: Option<f64>) -> f64 {
-    score.map_or(1.0, |s| 0.7 + 0.6 * s.clamp(0.0, 1.0))
+/// A played mini-game, waiting for its gig to finish.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Performance {
+    pub artist: ArtistId,
+    pub kind: MiniGameKind,
+    /// 0..=1
+    pub score: f64,
+}
+
+/// What a mini-game's score does to its gig and the artist (design in
+/// `docs/backlog/minigame-polish.md`). A score of 0.5 is the same as leaving
+/// the gig to the artist: no change at all.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Aftermath {
+    /// × the gig's success ratio.
+    pub ratio: f64,
+    /// × the gig's skill gains.
+    pub skill: f64,
+    pub confidence: i32,
+    pub stress: i32,
+    pub popularity: i32,
+    pub reputation: i32,
+}
+
+impl Aftermath {
+    /// The gig was not played.
+    pub const NONE: Self = Self {
+        ratio: 1.0,
+        skill: 1.0,
+        confidence: 0,
+        stress: 0,
+        popularity: 0,
+        reputation: 0,
+    };
+
+    pub fn of(kind: MiniGameKind, score: f64) -> Self {
+        let s = score.clamp(0.0, 1.0);
+        let r = |x: f64| x.round() as i32;
+        let stress = if s >= 0.8 {
+            -3
+        } else if s < 0.3 {
+            3
+        } else {
+            0
+        };
+        let (popularity, reputation) = match kind {
+            MiniGameKind::Rhythm => (r(4.0 * (s - 0.5)), 0),
+            MiniGameKind::Autograph => (r(3.0 * s), 0),
+            MiniGameKind::Press => (0, r(10.0 * (s - 0.5))),
+            MiniGameKind::Dodge => (0, r(8.0 * (s - 0.5)).min(0)),
+            _ => (0, 0),
+        };
+        Self {
+            ratio: 0.7 + 0.6 * s,
+            skill: 0.6 + 0.8 * s,
+            confidence: r(10.0 * (s - 0.5)),
+            stress,
+            popularity,
+            reputation,
+        }
+    }
+
+    /// The effects as short labels, for the result card ("自信 +3").
+    pub fn labels(&self) -> Vec<String> {
+        let mut out = vec![format!("成功率 ×{:.2}", self.ratio)];
+        if (self.skill - 1.0).abs() >= 0.005 {
+            out.push(format!("技能成長 ×{:.2}", self.skill));
+        }
+        for (name, v) in [
+            ("自信", self.confidence),
+            ("壓力", self.stress),
+            ("人氣", self.popularity),
+            ("風評", self.reputation),
+        ] {
+            if v != 0 {
+                out.push(format!("{name} {v:+}"));
+            }
+        }
+        out
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -272,6 +351,8 @@ pub struct Buzzer {
     pub time: f64,
     /// When the lamp lights in this round.
     pub lit_at: f64,
+    /// The last round was lost by pressing before the lamp lit.
+    pub false_start: bool,
     slow: f64,
     rng: StdRng,
 }
@@ -290,6 +371,7 @@ impl Buzzer {
             results: vec![],
             time: 0.0,
             lit_at,
+            false_start: false,
             slow: 0.55 + 0.25 * ease,
             rng,
         }
@@ -300,6 +382,7 @@ impl Buzzer {
     }
 
     fn finish_round(&mut self, result: Option<f64>) {
+        self.false_start = false;
         self.results.push(result);
         self.time = -PAUSE;
         self.lit_at = self.rng.random_range(0.8..2.5);
@@ -320,7 +403,8 @@ impl Buzzer {
             return;
         }
         if self.time < self.lit_at {
-            self.finish_round(None); // false start
+            self.finish_round(None);
+            self.false_start = true;
         } else {
             self.finish_round(Some(self.time - self.lit_at));
         }
@@ -563,7 +647,7 @@ impl Autograph {
             time: 0.0,
             strokes: 0,
             signed: 0,
-            per_sign: 6 - (2.0 * ease).round() as u32,
+            per_sign: 5 - (2.0 * ease).round() as u32,
         }
     }
 
@@ -706,7 +790,7 @@ impl Press {
             orders,
             results: vec![],
             time: 0.0,
-            limit: 5.0 + 3.0 * ease,
+            limit: 6.0 + 3.0 * ease,
         }
     }
 
@@ -1063,11 +1147,41 @@ mod tests {
     }
 
     #[test]
-    fn performance_factor_spans_flop_to_perfect() {
-        assert_eq!(performance_factor(None), 1.0);
-        assert!((performance_factor(Some(0.0)) - 0.7).abs() < 1e-9);
-        assert!((performance_factor(Some(1.0)) - 1.3).abs() < 1e-9);
-        assert!((performance_factor(Some(0.5)) - 1.0).abs() < 1e-9);
+    fn half_marks_change_nothing_and_the_ends_go_both_ways() {
+        // 0.5 is the same as leaving the gig to the artist
+        for kind in MiniGameKind::ALL {
+            let mid = Aftermath::of(kind, 0.5);
+            assert!((mid.ratio - 1.0).abs() < 1e-9 && (mid.skill - 1.0).abs() < 1e-9);
+            assert_eq!(
+                (mid.confidence, mid.stress, mid.reputation),
+                (0, 0, 0),
+                "{kind:?}"
+            );
+            let (flop, best) = (Aftermath::of(kind, 0.0), Aftermath::of(kind, 1.0));
+            assert!((flop.ratio - 0.7).abs() < 1e-9 && (best.ratio - 1.3).abs() < 1e-9);
+            assert!((flop.skill - 0.6).abs() < 1e-9 && (best.skill - 1.4).abs() < 1e-9);
+            assert_eq!((flop.confidence, flop.stress), (-5, 3));
+            assert_eq!((best.confidence, best.stress), (5, -3));
+        }
+        // the signature effects
+        assert_eq!(Aftermath::of(MiniGameKind::Press, 0.0).reputation, -5);
+        assert_eq!(Aftermath::of(MiniGameKind::Press, 1.0).reputation, 5);
+        assert_eq!(Aftermath::of(MiniGameKind::Dodge, 1.0).reputation, 0);
+        assert_eq!(Aftermath::of(MiniGameKind::Dodge, 0.0).reputation, -4);
+        assert_eq!(Aftermath::of(MiniGameKind::Autograph, 0.0).popularity, 0);
+        assert_eq!(Aftermath::of(MiniGameKind::Autograph, 1.0).popularity, 3);
+        assert_eq!(Aftermath::of(MiniGameKind::Rhythm, 0.0).popularity, -2);
+        assert_eq!(Aftermath::of(MiniGameKind::Pose, 1.0).popularity, 0);
+        assert_eq!(
+            Aftermath::of(MiniGameKind::Press, 1.0).labels(),
+            vec![
+                "成功率 ×1.30",
+                "技能成長 ×1.40",
+                "自信 +5",
+                "壓力 -3",
+                "風評 +5"
+            ]
+        );
     }
 
     #[test]
@@ -1133,6 +1247,7 @@ mod tests {
         b.update(0.1);
         b.press();
         assert_eq!(b.results, vec![None]);
+        assert!(b.false_start);
         // pressing during the pause does nothing
         b.press();
         assert_eq!(b.results.len(), 1);
@@ -1142,6 +1257,7 @@ mod tests {
         assert!(b.lit());
         b.press();
         assert!(b.round_score(b.results[1]) == 1.0);
+        assert!(!b.false_start);
         // a slow one gets fewer points
         b.update(PAUSE);
         b.update(b.lit_at + 0.45);
@@ -1209,7 +1325,8 @@ mod tests {
     #[test]
     fn autograph_counts_signatures_and_stops_at_the_bell() {
         let mut a = Autograph::new(0.0);
-        for _ in 0..12 {
+        // five strokes an autograph for a novice
+        for _ in 0..10 {
             a.press();
         }
         assert_eq!(a.signed, 2);

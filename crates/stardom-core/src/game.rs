@@ -109,6 +109,7 @@ pub enum GameCommand {
     /// finishes at the next AdvanceWeek.
     PerformGig {
         artist: ArtistId,
+        kind: crate::minigame::MiniGameKind,
         score: f64,
     },
 }
@@ -204,10 +205,10 @@ pub struct GameState {
     /// Artists whose contract has run out, waiting for the manager's decision.
     #[serde(default)]
     pub pending_renewals: Vec<ArtistId>,
-    /// Mini-game scores (0..=1) for gigs finishing at the next AdvanceWeek;
-    /// gigs without one auto-resolve. Cleared every week.
+    /// Mini-games played for gigs finishing at the next AdvanceWeek; gigs
+    /// without one auto-resolve. Cleared every week.
     #[serde(default)]
-    pub performances: Vec<(ArtistId, f64)>,
+    pub performances: Vec<crate::minigame::Performance>,
 }
 
 /// Result of one award night, for the presentation layer.
@@ -552,9 +553,17 @@ impl GameState {
                 node_id,
                 choice,
             } => self.choose_dialogue(script_id, node_id, choice),
-            GameCommand::PerformGig { artist, score } => {
-                self.performances.retain(|(a, _)| *a != artist);
-                self.performances.push((artist, score.clamp(0.0, 1.0)));
+            GameCommand::PerformGig {
+                artist,
+                kind,
+                score,
+            } => {
+                self.performances.retain(|p| p.artist != artist);
+                self.performances.push(crate::minigame::Performance {
+                    artist,
+                    kind,
+                    score: score.clamp(0.0, 1.0),
+                });
             }
             GameCommand::FinishScript { script_id } => {
                 if let Some(pos) = self.script_queue.iter().position(|id| *id == script_id) {
@@ -1039,19 +1048,26 @@ impl GameState {
                 if is_complete {
                     use rand::Rng;
                     let roll = rand::rng().random_range(0.9..1.1);
-                    let performed = self.artists.get(*idx).and_then(|a| {
-                        self.performances
-                            .iter()
-                            .find(|(id, _)| *id == a.id)
-                            .map(|(_, s)| *s)
-                    });
-                    let ratio = self.gig_ratio(*idx, gig_def)
-                        * roll
-                        * crate::minigame::performance_factor(performed);
+                    let after = self
+                        .artists
+                        .get(*idx)
+                        .and_then(|a| self.performances.iter().find(|p| p.artist == a.id))
+                        .map_or(crate::minigame::Aftermath::NONE, |p| {
+                            crate::minigame::Aftermath::of(p.kind, p.score)
+                        });
+                    let ratio = self.gig_ratio(*idx, gig_def) * roll * after.ratio;
                     let outcome = GigOutcome::from_ratio(ratio);
                     let artist = &mut self.artists[*idx];
                     let (rec, pop) = (artist.stats.recognition, artist.stats.popularity);
-                    let pay = scheduling::complete_gig(artist, gig_def, outcome);
+                    let pay = scheduling::complete_gig(artist, gig_def, outcome, after.skill);
+                    // the rest of the mini-game's aftermath
+                    artist.traits.confidence =
+                        (artist.traits.confidence + after.confidence).clamp(0, 100);
+                    artist.stats.stress = (artist.stats.stress + after.stress).clamp(0, 100);
+                    artist.stats.popularity =
+                        (artist.stats.popularity + after.popularity).clamp(0, 100);
+                    artist.stats.reputation =
+                        (artist.stats.reputation + after.reputation).clamp(-100, 100);
                     // The agency keeps its commission; the rest is the artist's.
                     let cut = company_cut(pay, artist.commission_rate);
                     self.company.earn(Money(cut));
@@ -1069,6 +1085,15 @@ impl GameState {
                                 Delta::Recognition(artist.stats.recognition - rec),
                                 Delta::Popularity(artist.stats.popularity - pop),
                             ];
+                            for (delta, v) in [
+                                (Delta::Confidence(after.confidence), after.confidence),
+                                (Delta::Stress(after.stress), after.stress),
+                                (Delta::Reputation(after.reputation), after.reputation),
+                            ] {
+                                if v != 0 {
+                                    last.deltas.push(delta);
+                                }
+                            }
                         }
                     }
                     // Track completed gig category (failed gigs don't count)
@@ -1591,7 +1616,11 @@ mod tests {
             assert!(game.gig_finishing(0).is_some());
             let id = game.artists[0].id;
             if let Some(score) = score {
-                game.process_command(GameCommand::PerformGig { artist: id, score });
+                game.process_command(GameCommand::PerformGig {
+                    artist: id,
+                    kind: crate::minigame::MiniGameKind::Rhythm,
+                    score,
+                });
             }
             game.process_command(GameCommand::AdvanceWeek);
             assert!(game.performances.is_empty());
@@ -1603,6 +1632,49 @@ mod tests {
         assert_eq!(run(1.0, None), Some(GigOutcome::Success));
         // flopped at 1.0: at most 1.1 × 0.7 = 0.77, Mediocre
         assert_eq!(run(1.0, Some(0.0)), Some(GigOutcome::Mediocre));
+    }
+
+    #[test]
+    fn the_mini_game_carries_over_to_the_artist() {
+        use crate::minigame::MiniGameKind;
+        // (confidence, vocal, the gig day's deltas) after a one-week gig
+        let run = |played: Option<(MiniGameKind, f64)>| {
+            let mut game = default_game();
+            game.artists.push(make_artist_with_popularity(50));
+            let gig = GigDef {
+                duration_weeks: 1,
+                ..sample_gig()
+            };
+            game.process_command(GameCommand::AssignGig {
+                artist_index: 0,
+                gig,
+            });
+            if let Some((kind, score)) = played {
+                let artist = game.artists[0].id;
+                game.process_command(GameCommand::PerformGig {
+                    artist,
+                    kind,
+                    score,
+                });
+            }
+            game.process_command(GameCommand::AdvanceWeek);
+            let a = &game.artists[0];
+            let deltas = game.last_week[0].days.last().unwrap().deltas.clone();
+            (a.traits.confidence, a.skills.vocal, deltas)
+        };
+        let (conf, vocal, deltas) = run(None);
+        assert_eq!(vocal, 30);
+        assert!(!deltas.iter().any(|d| matches!(d, Delta::Confidence(_))));
+        // a perfect press conference: more confident, learned more, and it shows
+        let (best_conf, best_vocal, best) = run(Some((MiniGameKind::Press, 1.0)));
+        assert_eq!(best_conf, conf + 5);
+        assert_eq!(best_vocal, 42);
+        assert!(best.contains(&Delta::Confidence(5)));
+        assert!(best.contains(&Delta::Stress(-3)));
+        // a flop knocks the artist's confidence and learning
+        let (flop_conf, flop_vocal, _) = run(Some((MiniGameKind::Pose, 0.0)));
+        assert_eq!(flop_conf, conf - 5);
+        assert_eq!(flop_vocal, 18);
     }
 
     #[test]

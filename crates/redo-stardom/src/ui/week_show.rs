@@ -219,6 +219,7 @@ fn delta_text(d: &Delta) -> (String, bool) {
         Delta::Recognition(v) => (format!("知名度{v:+}"), v >= 0),
         Delta::Popularity(v) => (format!("人氣{v:+}"), v >= 0),
         Delta::Reputation(v) => (format!("風評{v:+}"), v >= 0),
+        Delta::Confidence(v) => (format!("自信{v:+}"), v >= 0),
     }
 }
 
@@ -233,7 +234,8 @@ fn week_totals(week: &ArtistWeek) -> Vec<Delta> {
             }
             (Delta::Stress(a), Delta::Stress(b))
             | (Delta::Popularity(a), Delta::Popularity(b))
-            | (Delta::Reputation(a), Delta::Reputation(b)) => {
+            | (Delta::Reputation(a), Delta::Reputation(b))
+            | (Delta::Confidence(a), Delta::Confidence(b)) => {
                 *a += b;
                 Some(())
             }
@@ -248,9 +250,11 @@ fn week_totals(week: &ArtistWeek) -> Vec<Delta> {
         }
     }
     out.retain(|d| match *d {
-        Delta::Skill(_, v) | Delta::Stress(v) | Delta::Popularity(v) | Delta::Reputation(v) => {
-            v != 0
-        }
+        Delta::Skill(_, v)
+        | Delta::Stress(v)
+        | Delta::Popularity(v)
+        | Delta::Reputation(v)
+        | Delta::Confidence(v) => v != 0,
         Delta::Money(v) | Delta::Recognition(v) => v != 0,
     });
     out

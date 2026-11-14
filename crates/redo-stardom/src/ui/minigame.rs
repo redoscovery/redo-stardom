@@ -12,8 +12,8 @@ use bevy::prelude::*;
 use bevy_egui::{EguiContexts, EguiTextureHandle, egui};
 use stardom_core::game::{GameCommand, GameState};
 use stardom_core::minigame::{
-    self, Arrow, Autograph, Buzzer, Dash, Dodge, Judge, Key, Mark, MiniGame, MiniGameKind,
-    PRESS_KEYS, Pose, Press, Rhythm,
+    self, Aftermath, Arrow, Autograph, Buzzer, Dash, Dodge, Judge, Key, Mark, MiniGame,
+    MiniGameKind, PRESS_KEYS, Pose, Press, Rhythm,
 };
 use stardom_core::types::ArtistId;
 
@@ -80,7 +80,7 @@ pub struct MiniGameRun {
     current: usize,
     game: MiniGame,
     phase: Phase,
-    scores: Vec<(ArtistId, f64)>,
+    scores: Vec<(ArtistId, MiniGameKind, f64)>,
     /// Seconds of play in the current game.
     clock: f64,
     /// The last key that counted, and when (for the artist's reaction).
@@ -135,7 +135,8 @@ impl MiniGameRun {
     /// Returns false when there is no next stage.
     fn next(&mut self, score: Option<f64>) -> bool {
         if let Some(s) = score {
-            self.scores.push((self.stage().artist, s));
+            self.scores
+                .push((self.stage().artist, self.stage().kind, s));
         }
         self.current += 1;
         let Some(stage) = self.stages.get(self.current) else {
@@ -237,8 +238,56 @@ fn background(kind: MiniGameKind) -> &'static str {
     }
 }
 
-/// Props drawn in front of the artist.
-const PROPS: [&str; 2] = ["prop-podium", "prop-table"];
+/// Props drawn in front of the artist, and the extras (`crowd`: fans,
+/// paparazzi and reporters, see [`Extra`]).
+const PROPS: [&str; 3] = ["prop-podium", "prop-table", "crowd"];
+
+/// Cells of `sprites/minigames/crowd.png` (2 rows × 4 columns).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Extra {
+    /// Four fans facing left (0..=3).
+    Fan(usize),
+    /// Aiming a camera to the right; `true` = the flash going off.
+    Paparazzo(bool),
+    Newspaper,
+    TvReporter,
+}
+
+impl Extra {
+    fn cell(self) -> usize {
+        match self {
+            Extra::Fan(i) => i % 4,
+            Extra::Paparazzo(false) => 4,
+            Extra::Paparazzo(true) => 5,
+            Extra::Newspaper => 6,
+            Extra::TvReporter => 7,
+        }
+    }
+}
+
+/// An extra with the feet at `feet`, at the art's own size (2×).
+fn paint_extra(p: &egui::Painter, extra: Extra, feet: egui::Pos2, flip: bool) {
+    let Some((texture, size)) = widgets::cg_texture("crowd") else {
+        let seed = (extra.cell() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        paint_figure(p, feet, 120.0, Frame::Idle, flip, seed);
+        return;
+    };
+    let cell = egui::vec2(size.x / 4.0, size.y / 2.0);
+    let (col, row) = (extra.cell() % 4, extra.cell() / 4);
+    let mut uv = egui::Rect::from_min_size(
+        egui::pos2(col as f32 / 4.0, row as f32 / 2.0),
+        egui::vec2(0.25, 0.5),
+    );
+    if flip {
+        uv = egui::Rect::from_min_max(
+            egui::pos2(uv.max.x, uv.min.y),
+            egui::pos2(uv.min.x, uv.max.y),
+        );
+    }
+    let rect =
+        egui::Rect::from_min_size(feet - egui::vec2(cell.x * PX / 2.0, cell.y * PX), cell * PX);
+    p.image(texture, rect, uv, Color32::WHITE);
+}
 
 /// Frames of a `<slug>-action.png` sheet (3 rows × 4 columns, row-major).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -351,7 +400,7 @@ pub fn minigame_ui(
     match run.phase {
         Phase::Intro(left) => {
             paint_scene(&p, screen, &run, &actor);
-            paint_card(&p, screen, |p, c| {
+            paint_card(&p, screen, 180.0, |p, c| {
                 p.text(
                     c - egui::vec2(0.0, 30.0),
                     egui::Align2::CENTER_CENTER,
@@ -386,6 +435,14 @@ pub fn minigame_ui(
             run.clock += dt;
             run.game.update(dt);
             paint_scene(&p, screen, &run, &actor);
+            if run.clock < 0.7 {
+                shout(
+                    &p,
+                    egui::pos2(screen.center().x, screen.top() + 90.0),
+                    "開始！",
+                    GOLD,
+                );
+            }
             if run.game.done() {
                 audio::play(
                     ctx,
@@ -401,24 +458,41 @@ pub fn minigame_ui(
         Phase::Result(up) => {
             paint_scene(&p, screen, &run, &actor);
             let score = run.game.score();
-            paint_card(&p, screen, |p, c| {
+            let after = Aftermath::of(kind, score);
+            paint_card(&p, screen, 250.0, |p, c| {
                 let (text, color) = rating(score);
                 p.text(
-                    c - egui::vec2(0.0, 36.0),
+                    c - egui::vec2(0.0, 72.0),
                     egui::Align2::CENTER_CENTER,
                     text,
                     theme::font(FONT_HUGE),
                     color,
                 );
                 p.text(
-                    c + egui::vec2(0.0, 20.0),
+                    c - egui::vec2(0.0, 22.0),
                     egui::Align2::CENTER_CENTER,
                     format!("表現 {} 分", (score * 100.0).round() as i32),
                     theme::font(FONT_HEADING),
                     TEXT_HI,
                 );
+                // what the score does: the gig on one line, the artist on the next
+                let labels = after.labels();
+                let split = if labels.iter().any(|l| l.starts_with("技能")) {
+                    2
+                } else {
+                    1
+                };
+                for (i, line) in [&labels[..split], &labels[split..]].iter().enumerate() {
+                    p.text(
+                        c + egui::vec2(0.0, 18.0 + i as f32 * 26.0),
+                        egui::Align2::CENTER_CENTER,
+                        line.join("　"),
+                        theme::font(FONT_HEADING),
+                        if score >= 0.5 { UP } else { DOWN },
+                    );
+                }
                 p.text(
-                    c + egui::vec2(0.0, 52.0),
+                    c + egui::vec2(0.0, 92.0),
                     egui::Align2::CENTER_CENTER,
                     "按空白鍵繼續",
                     theme::font(FONT_BODY),
@@ -467,8 +541,12 @@ pub fn minigame_ui(
     }
 
     if finished {
-        for (artist, score) in std::mem::take(&mut run.scores) {
-            game.command(GameCommand::PerformGig { artist, score });
+        for (artist, kind, score) in std::mem::take(&mut run.scores) {
+            game.command(GameCommand::PerformGig {
+                artist,
+                kind,
+                score,
+            });
         }
         commands.remove_resource::<MiniGameRun>();
         start_week(&mut commands, &mut game, &mut plan, prefs.week_show);
@@ -531,12 +609,17 @@ fn paint_backdrop(p: &egui::Painter, screen: egui::Rect, kind: MiniGameKind) {
 }
 
 /// A dark card in the middle of the screen for the title and the result.
-fn paint_card(p: &egui::Painter, screen: egui::Rect, add: impl FnOnce(&egui::Painter, egui::Pos2)) {
-    let card = egui::Rect::from_center_size(screen.center(), egui::vec2(560.0, 180.0));
+fn paint_card(
+    p: &egui::Painter,
+    screen: egui::Rect,
+    height: f32,
+    add: impl FnOnce(&egui::Painter, egui::Pos2),
+) {
+    let card = egui::Rect::from_center_size(screen.center(), egui::vec2(600.0, height));
     p.rect_filled(
         card,
         0.0,
-        Color32::from_rgba_unmultiplied(0x10, 0x10, 0x28, 235),
+        Color32::from_rgba_unmultiplied(0x10, 0x10, 0x28, 250),
     );
     theme::paint_border(p, card, FRAME_DARK, FRAME_LIGHT, GOLD);
     add(p, card.center());
@@ -794,7 +877,7 @@ fn paint_scene(p: &egui::Painter, screen: egui::Rect, run: &MiniGameRun, actor: 
         MiniGame::Autograph(a) => paint_autograph(p, screen, floor, a, run, actor),
         MiniGame::Press(q) => paint_press(p, screen, floor, q, run, actor),
         MiniGame::Dodge(d) => paint_dodge(p, screen, floor, d, run, actor),
-        MiniGame::Dash(d) => paint_dash(p, screen, d),
+        MiniGame::Dash(d) => paint_dash(p, screen, d, &run.stage().name),
     }
 }
 
@@ -827,10 +910,19 @@ fn paint_rhythm(
         egui::pos2(left + lane_w * 4.0 + 8.0, screen.bottom() - 60.0),
     );
     p.rect_filled(panel, 0.0, Color32::from_black_alpha(170));
+    let struck = match run.recent(0.12) {
+        Some(Key::Arrow(a)) => Some(a),
+        _ => None,
+    };
     for (i, a) in Arrow::ALL.into_iter().enumerate() {
         let x = left + i as f32 * lane_w + lane_w / 2.0;
         let target = egui::Rect::from_center_size(egui::pos2(x, hit_y), egui::vec2(40.0, 40.0));
-        paint_arrow(p, target, a, FRAME_DARK);
+        if struck == Some(a) {
+            p.rect_filled(target.expand(10.0), 4.0, LANE_COLORS[i].gamma_multiply(0.5));
+            paint_arrow(p, target, a, LANE_COLORS[i]);
+        } else {
+            paint_arrow(p, target, a, FRAME_DARK);
+        }
     }
     p.hline(
         left..=left + lane_w * 4.0,
@@ -861,6 +953,22 @@ fn paint_rhythm(
             Judge::Miss => ("漏拍", DOWN),
         };
         shout(p, egui::pos2(stage_x, floor - ACTOR_H - 30.0), text, color);
+    }
+    // the hits in a row, counted back from the latest judged note
+    let combo = r
+        .notes
+        .iter()
+        .filter(|n| n.judge.is_some())
+        .rev()
+        .take_while(|n| n.judge != Some(Judge::Miss))
+        .count();
+    if combo >= 3 {
+        shout(
+            p,
+            egui::pos2(panel.center().x, top + 20.0),
+            &format!("{combo} 連擊！"),
+            GOLD,
+        );
     }
 }
 
@@ -908,10 +1016,13 @@ fn paint_buzzer(
         && let Some(last) = b.results.last()
     {
         let (text, color) = match last {
-            None => ("太早或太慢！".to_string(), DOWN),
+            None if b.false_start => ("搶太快了！".to_string(), DOWN),
+            None => ("太慢了！".to_string(), DOWN),
             Some(r) => (format!("{r:.2} 秒"), GOLD),
         };
         shout(p, lamp + egui::vec2(0.0, 90.0), &text, color);
+    } else if !lit && !b.done() {
+        shout(p, lamp + egui::vec2(0.0, 90.0), "預備……", TEXT_HI);
     }
     let scores: Vec<f64> = b.results.iter().map(|r| b.round_score(*r)).collect();
     paint_rounds(
@@ -1085,10 +1196,11 @@ fn paint_autograph(
     }
     // the queue of fans, stepping up each time an autograph is done
     let step = (a.signed as f32 * 0.6).fract();
-    for i in 0..5 {
-        let fx = x + 170.0 + i as f32 * 70.0 - step * 10.0;
-        let seed = (a.signed as u64 + i as u64).wrapping_mul(0x9e37_79b9);
-        paint_figure(p, egui::pos2(fx, floor), 110.0, Frame::Idle, true, seed);
+    // drawn back to front, so the fan at the table is on top
+    for i in (0..5).rev() {
+        let fx = x + 150.0 + i as f32 * 80.0 - step * 10.0;
+        let fan = Extra::Fan(a.signed as usize + i);
+        paint_extra(p, fan, egui::pos2(fx, floor + 4.0 - i as f32 * 6.0), false);
     }
     // progress: the pen strokes on this autograph, and the count
     let strokes = egui::pos2(x, floor - ACTOR_H - 40.0);
@@ -1123,6 +1235,19 @@ fn paint_press(
 ) {
     let x = screen.center().x;
     actor.paint(p, egui::pos2(x, floor - 60.0), ACTOR_H, Frame::Talk, false);
+    // the reporters asking, nearer the camera
+    paint_extra(
+        p,
+        Extra::Newspaper,
+        egui::pos2(x - 330.0, floor - 8.0),
+        false,
+    );
+    paint_extra(
+        p,
+        Extra::TvReporter,
+        egui::pos2(x + 330.0, floor - 8.0),
+        true,
+    );
     // camera flashes from the reporters
     let flash = (run.clock * 3.7).fract() < 0.08;
     if flash {
@@ -1153,17 +1278,17 @@ fn paint_press(
             &format!("記者：「{}」", question.ask),
             Color32::from_rgb(0xf8, 0xf0, 0xd8),
         );
-        let w = 300.0;
+        let w = 316.0;
         for (slot, key) in PRESS_KEYS.iter().enumerate() {
-            let cx = x + (slot as f32 - 1.0) * (w + 16.0);
+            let cx = x + (slot as f32 - 1.0) * (w + 12.0);
             let card = egui::Rect::from_center_size(
-                egui::pos2(cx, screen.bottom() - 110.0),
-                egui::vec2(w, 90.0),
+                egui::pos2(cx, screen.bottom() - 92.0),
+                egui::vec2(w, 80.0),
             );
             p.rect_filled(
                 card,
                 0.0,
-                Color32::from_rgba_unmultiplied(0x10, 0x10, 0x28, 230),
+                Color32::from_rgba_unmultiplied(0x10, 0x10, 0x28, 250),
             );
             p.rect_stroke(
                 card,
@@ -1174,19 +1299,20 @@ fn paint_press(
             paint_arrow(
                 p,
                 egui::Rect::from_min_size(
-                    card.min + egui::vec2(10.0, 10.0),
-                    egui::vec2(24.0, 24.0),
+                    egui::pos2(card.left() + 12.0, card.center().y - 15.0),
+                    egui::vec2(30.0, 30.0),
                 ),
                 *key,
                 GOLD,
             );
             let galley = p.layout(
                 question.answers[order[slot]].0.to_string(),
-                theme::font(FONT_BODY),
+                theme::font(FONT_HEADING),
                 TEXT_HI,
-                w - 56.0,
+                w - 68.0,
             );
-            p.galley(card.min + egui::vec2(44.0, 12.0), galley, TEXT_HI);
+            let at = egui::pos2(card.left() + 54.0, card.center().y - galley.size().y / 2.0);
+            p.galley(at, galley, TEXT_HI);
         }
         paint_timer(p, screen, 1.0 - q.time / q.limit);
     }
@@ -1210,6 +1336,27 @@ fn paint_dodge(
     let lane_w = 220.0;
     let lane_x = |l: usize| screen.center().x + (l as f32 - 1.0) * lane_w;
     let aimed = d.aimed();
+    // a paparazzo at the edge for each aimed lane; flash for a moment after
+    let flashing = d
+        .flashes
+        .iter()
+        .any(|f| f.caught.is_some() && d.time - f.time < 0.25);
+    let mut left_taken = false;
+    for l in &aimed {
+        let on_left = *l == 0 || (*l == 1 && !left_taken);
+        left_taken |= on_left;
+        let (px, flip) = if on_left {
+            (screen.left() + 70.0, false)
+        } else {
+            (screen.right() - 70.0, true)
+        };
+        paint_extra(
+            p,
+            Extra::Paparazzo(flashing),
+            egui::pos2(px, floor + 40.0),
+            flip,
+        );
+    }
     for l in 0..Dodge::LANES {
         let x = lane_x(l);
         if aimed.contains(&l) {
@@ -1280,8 +1427,27 @@ fn paint_dodge(
     );
 }
 
-fn paint_dash(p: &egui::Painter, screen: egui::Rect, d: &Dash) {
+fn paint_dash(p: &egui::Painter, screen: egui::Rect, d: &Dash, name: &str) {
     let center = egui::pos2(screen.center().x, screen.top() + screen.height() * 0.42);
+    // the artist in the back seat, urging the driver on
+    let face = egui::Rect::from_min_size(
+        egui::pos2(screen.left() + 24.0, screen.bottom() - 184.0),
+        egui::vec2(120.0, 140.0),
+    );
+    widgets::paint_portrait_card(p, face, name, 40, None);
+    let line = match d.results.last() {
+        Some((points, _)) if d.time < 0.0 && *points < 1.0 => "司機大哥，走錯了啦！",
+        Some(_) if d.time < 0.0 => "好險，趕上了！",
+        _ if d.sign() == Some(Arrow::Down) => "紅燈！停車停車！",
+        _ => "快一點，要遲到了！",
+    };
+    bubble(
+        p,
+        egui::pos2(face.right() + 40.0, face.top() + 30.0),
+        320.0,
+        line,
+        Color32::from_rgb(0xf8, 0xf0, 0xd8),
+    );
     if d.time >= 0.0
         && let Some(sign) = d.sign()
     {

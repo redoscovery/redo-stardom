@@ -40,10 +40,14 @@ pub fn start_gig(artist: &mut Artist, gig: &GigDef) {
     artist.current_activity = Activity::Gig;
 }
 
-pub fn complete_gig(artist: &mut Artist, gig: &GigDef, outcome: GigOutcome) -> i64 {
+/// `skill_mul` scales the gig's skill gains (the mini-game's aftermath; 1 when
+/// it was not played).
+pub fn complete_gig(artist: &mut Artist, gig: &GigDef, outcome: GigOutcome, skill_mul: f64) -> i64 {
     let (pay_mul, rec_mul, rep_bonus, pop_change, extra_stress) = outcome.modifiers();
     for (target, gain) in &gig.skill_gains {
-        artist.skills.apply_gain(*target, *gain);
+        artist
+            .skills
+            .apply_gain(*target, (*gain as f64 * skill_mul).round() as i32);
     }
     let reputation = if outcome == GigOutcome::Failure {
         rep_bonus
@@ -198,7 +202,7 @@ mod tests {
         let mut artist = make_artist();
         // popularity=50 → pay_mod=1.0 → pay=100000
         artist.stats.popularity = 50;
-        let pay = complete_gig(&mut artist, &make_gig(), GigOutcome::Success);
+        let pay = complete_gig(&mut artist, &make_gig(), GigOutcome::Success, 1.0);
         assert_eq!(artist.skills.acting, 50);
         assert_eq!(artist.stats.recognition, 50);
         assert_eq!(artist.stats.reputation, 3);
