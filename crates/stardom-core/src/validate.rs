@@ -384,13 +384,15 @@ mod tests {
 
     #[test]
     fn missing_job_scene_is_reported() {
-        let mut data = Data::default();
-        data.jobs = ron::from_str(
-            r#"[JobDef(id: JobId(1), name: "x", pay: 0, skill_gains: [], skill_losses: [],
-                recognition_gain: 0, stress_change: 0, required_recognition_tier: Unknown,
-                scene: Some("act-nowhere"))]"#,
-        )
-        .unwrap();
+        let data = Data {
+            jobs: ron::from_str(
+                r#"[JobDef(id: JobId(1), name: "x", pay: 0, skill_gains: [], skill_losses: [],
+                    recognition_gain: 0, stress_change: 0, required_recognition_tier: Unknown,
+                    scene: Some("act-nowhere"))]"#,
+            )
+            .unwrap(),
+            ..Data::default()
+        };
         let mut errors = vec![];
         check(&root(), &data, &mut errors);
         assert!(
