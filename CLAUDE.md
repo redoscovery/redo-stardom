@@ -96,7 +96,7 @@ data/
 ├── awards/          # AwardDef (6 awards)
 ├── crises/          # CrisisDef (8 crises)
 ├── gigs/            # GigDef (43 gigs, 7–8 per category, every recognition tier)
-├── jobs/            # JobDef (8 jobs)
+├── jobs/            # JobDef (8 jobs; optional `scene` for the weekly show)
 ├── locations/       # LocationDef (7 map locations, services, host)
 ├── offices/         # OfficeUpgradeDef (3 tiers)
 ├── outfits/         # OutfitDef (10 outfits)
@@ -116,10 +116,10 @@ data/
 ## Testing
 
 ```bash
-cargo test --workspace          # 187 tests
+cargo test --workspace          # 188 tests
 cargo test -p stardom-core      # 只跑 core（不必編 Bevy，快很多）
-cargo test -p stardom-core gig_pool::        # 跑單一模組
-cargo test -p stardom-core generate_pool_filters_by_rotation  # 跑單一測試
+cargo test -p stardom-core daily::           # 跑單一模組
+cargo test -p stardom-core contract_runs_out_and_waits_for_renewal  # 跑單一測試
 cargo clippy --workspace -- -D warnings
 cargo fmt --check --all
 cargo run -p redo-stardom       # 啟動遊戲（必須在 repo 根目錄執行）

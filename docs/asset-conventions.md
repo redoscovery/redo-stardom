@@ -58,7 +58,8 @@ sprites/backgrounds/ceremony-stage.png
 sprites/events/event-typhoon.png
 
 # Weekly activity scenes — 320×240, no people; shown cropped behind the artist's bust
-# in the "this week" show (slugs listed in ui/week_show.rs SCENES)
+# in the "this week" show (slugs listed in ui/week_show.rs SCENES; a job can name
+# its own scene with JobDef.scene, checked by stardom_core::validate)
 sprites/events/act-vocal.png
 
 # UI

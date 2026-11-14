@@ -62,7 +62,6 @@ Three crates: `stardom-core` (rules, data, validation), `redo-stardom` (the game
 │  │ job.rs        JobDef, tier-gated availability  │     │
 │  │ gig.rs        GigDef, success score, pay calc  │     │
 │  │ location.rs   LocationDef, services, host      │     │
-│  │ gig_pool.rs   (unused; replaced by gig_board)  │     │
 │  │ scheduling.rs Apply effects to artists         │     │
 │  └────────────────────────────────────────────────┘    │
 │                                                         │
@@ -200,7 +199,6 @@ types ←── attribute ←── persona
   │     ├── job (uses training::SkillTarget)
   │     ├── gig (uses training::SkillTarget, persona::ImageTag)
   │     ├── scheduling (uses training, job, gig)
-  │     ├── gig_pool (uses gig)
   │     ├── award (uses training::SkillTarget, persona::ImageTag)
   │     ├── crisis (uses persona::ImageTag)
   │     ├── office (uses company::OfficeTier)
